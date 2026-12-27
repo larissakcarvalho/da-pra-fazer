@@ -709,3 +709,31 @@ footer strong { color: var(--tinta); font-size: 1.06rem; }
   font-family: var(--display); font-size: 1.45rem; font-weight: 800;
   line-height: 1.25; letter-spacing: -0.02em; color: #1c2b1a;
 }
+
+/* Feedback "Contar como foi": mesma linguagem dos cards do Mais */
+.feedback .chips { margin: 1rem 0; }
+.feedback-campo textarea {
+  width: 100%; box-sizing: border-box; resize: vertical;
+  min-height: 5.5rem; padding: 0.85rem 1rem;
+  border: 2px solid #eadfc6; border-radius: 1.2rem;
+  background: #fffdf7; color: var(--tinta); font-size: 1rem; line-height: 1.45;
+}
+.feedback-campo textarea::placeholder { color: #8a9a8c; }
+.feedback-campo textarea:focus {
+  outline: none; border-color: var(--verde); background: #fff;
+  box-shadow: 0 0 0 4px rgb(23 102 58 / 0.15);
+}
+.feedback-previa { margin: 0.4rem 0 1rem; }
+.feedback-previa summary {
+  cursor: pointer; font-weight: 850; color: var(--verde-escuro);
+  padding: 0.45rem 0;
+}
+.feedback-previa pre {
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  margin: 0.4rem 0 0; padding: 0.95rem 1rem;
+  border: 2px dashed #eadfc6; border-radius: 1.2rem;
+  background: #fff7e8; color: #41503f;
+  font: inherit; font-size: 0.95rem; line-height: 1.5;
+}
+.feedback-acoes { flex-wrap: wrap; }
+.feedback-acoes .botao { text-decoration: none; }

@@ -7,6 +7,7 @@
 import { INGREDIENTES, INGREDIENTE_POR_ID, normalizarTexto } from "./data/ingredients.js";
 import { RECEITAS } from "./data/recipes.js";
 import { combinarReceitas } from "./lib/matching.js";
+import { registrarEvento } from "./lib/analytics.js";
 import type { Diet, FitnessGoal, Meal, Recipe, Restriction, SearchFilters, SelectedIngredient } from "./types.js";
 
 type Aba = "receitas" | "favoritas" | "lista" | "mais";
@@ -20,6 +21,10 @@ let passoAtual = 0;
 let busca = "";
 let mensagem = "";
 let fotoUrl = "";
+/** Feedback "Contar como foi": tipo escolhido e texto livre opcional. */
+let feedbackTipo = "";
+let feedbackTexto = "";
+let feedbackMensagem = "";
 const timers: number[] = [];
 
 const ler = <T>(chave: string, padrao: T): T => {
@@ -324,7 +329,60 @@ function detalheReceita(r: Recipe): string {
   </div>
   ${mensagem ? `<p class="aviso" role="status">${esc(mensagem)}</p>` : ""}
   <p class="nota">Calorias e proteína são estimativas por porção. Confira validade e ponto seguro dos alimentos.</p>
-  </section></article>`;
+  </section>${secaoFeedback()}</article>`;
+}
+
+/** Opções rápidas do feedback, com rótulo acessível e valor curto. */
+const FEEDBACK_OPCOES: [string, string][] = [
+  ["fiz-a-receita", "✅ Fiz a receita"],
+  ["faltou-ingrediente", "🧺 Faltou ingrediente"],
+  ["receita-confusa", "🤔 Receita confusa"],
+  ["sugestao", "💡 Sugestão"],
+];
+
+/** Texto exato do feedback, mostrado antes de qualquer envio. */
+function textoFeedback(): string {
+  const rotulo = FEEDBACK_OPCOES.find(([id]) => id === feedbackTipo)?.[1].replace(/^\S+\s/, "") ?? "Feedback";
+  const linhas = [`Tipo: ${rotulo}`];
+  if (receitaAberta) linhas.push(`Receita: ${receitaAberta.titulo}`);
+  if (feedbackTexto.trim()) linhas.push("", feedbackTexto.trim());
+  linhas.push("", "Enviado pelo botão “Contar como foi” do Dá pra Fazer.");
+  return linhas.join("\n");
+}
+
+/** Link prefilled para abrir uma issue pública no GitHub do projeto. */
+function linkFeedback(): string {
+  const rotulo = FEEDBACK_OPCOES.find(([id]) => id === feedbackTipo)?.[1].replace(/^\S+\s/, "") ?? "Feedback";
+  const titulo = `[Feedback] ${rotulo}${receitaAberta ? ` — ${receitaAberta.titulo}` : ""}`;
+  return `https://github.com/larissakcarvalho/da-pra-fazer/issues/new?title=${encodeURIComponent(titulo)}&body=${encodeURIComponent(textoFeedback())}`;
+}
+
+/**
+ * Seção "Contar como foi". Sem backend, nada é enviado escondido: a pessoa
+ * vê o texto, escolhe abrir o GitHub (issue pública, pode pedir login) ou
+ * copiar e mandar por onde quiser.
+ */
+function secaoFeedback(): string {
+  return `<section class="painel secao-mais feedback" aria-labelledby="feedback-titulo">
+  <h3 id="feedback-titulo">💬 Contar como foi</h3>
+  <p>Fez uma receita, faltou algo ou travou em alguma parte? Conta pra gente melhorar.
+  <strong>Nada é enviado automaticamente:</strong> você confere o texto abaixo e escolhe abrir
+  uma issue pública no GitHub do projeto (pode pedir login lá) ou copiar e enviar por onde quiser.
+  Não coloque dados pessoais.</p>
+  <div class="chips" role="group" aria-label="Tipo de feedback">${FEEDBACK_OPCOES.map(([id, rotulo]) =>
+    chip("feedback-tipo", id, rotulo, feedbackTipo === id)).join("")}</div>
+  <label class="campo feedback-campo"><span>Quer detalhar? (opcional)</span>
+  <textarea id="feedback-texto" rows="3" maxlength="1000"
+    placeholder="Ex.: fiz com frango e tomate, ficou pronto em 15 min">${esc(feedbackTexto)}</textarea></label>
+  <details class="feedback-previa"><summary>Ver o texto que será enviado</summary>
+  <pre id="feedback-previa-texto">${esc(textoFeedback())}</pre></details>
+  <div class="lista-acoes feedback-acoes">
+    <a class="botao laranja" data-acao="feedback-github" data-feedback-link target="_blank" rel="noopener"
+      href="${esc(linkFeedback())}">Abrir no GitHub</a>
+    <button class="botao claro" data-acao="feedback-copiar">Copiar texto</button>
+  </div>
+  ${feedbackMensagem ? `<p class="aviso" role="status">${esc(feedbackMensagem)}</p>` : ""}
+  </section>`;
 }
 
 function telaFavoritas(): string {
@@ -374,6 +432,7 @@ function telaMais(): string {
   <p>O projeto, os textos e as receitas originais são de autoria de <strong>Larissa Carvalho</strong>.</p>
   <p><strong>Código:</strong> licença MIT. <strong>Textos, receitas e documentação originais:</strong> CC BY 4.0, com atribuição à autora.</p>
   <p>Fotos, bibliotecas e outros materiais de terceiros não são declarados como dela: eles mantêm os créditos, avisos e licenças próprios, separados das licenças acima.</p></div>
+  ${secaoFeedback()}
   <div class="painel secao-mais"><h3>${icone('<circle cx="12" cy="5" r="2"/><path d="M4 10h16M12 10v5M12 15l-3 6M12 15l3 6"/>')} Acessibilidade</h3><div class="chips">
   <button class="botao claro" data-acao="fonte-grande">Fonte grande</button>
   <button class="botao claro" data-acao="contraste">Alto contraste</button></div></div>
@@ -390,7 +449,11 @@ function telaMais(): string {
   <button class="botao" data-acao="validacao">Salvar sessão de teste</button>
   <p class="nota">${validacoes.length} sessão(ões) registrada(s) neste aparelho.</p></div>
   <div class="painel secao-mais"><h3>${icone('<path d="M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3Z"/><path d="m9 12 2 2 4-4.5"/>')} Privacidade</h3>
-  <p>Perfil e despensa salvos só com consentimento explícito. Nesta versão, favoritos, lista e testes ficam neste navegador; não há conta nem sincronização externa.</p>
+  <p>Sem cadastro e sem conta: favoritos, lista e testes ficam só neste navegador.
+  Para saber se o app está ajudando, medimos apenas contagens de uso — visitas, quantos
+  ingredientes foram marcados (nunca quais), chegada aos resultados, abertura de receita,
+  favoritar, pôr na lista e feedback — sem nome, e-mail ou texto livre.
+  O feedback só sai daqui se você abrir o GitHub ou copiar o texto, sempre vendo antes o que vai.</p>
   <button class="botao claro" data-acao="apagar-dados">Apagar dados salvos</button></div>
   ${mensagem ? `<p class="aviso" role="status">${esc(mensagem)}</p>` : ""}</section>`;
 }
@@ -417,6 +480,13 @@ function renderizar(): void {
     const novoCampo = document.querySelector<HTMLInputElement>("#busca");
     novoCampo?.focus();
     if (cursor !== null) novoCampo?.setSelectionRange(cursor, cursor);
+  });
+  document.querySelector<HTMLTextAreaElement>("#feedback-texto")?.addEventListener("input", (evento) => {
+    feedbackTexto = (evento.target as HTMLTextAreaElement).value;
+    const previa = document.querySelector("#feedback-previa-texto");
+    if (previa) previa.textContent = textoFeedback();
+    const link = document.querySelector<HTMLAnchorElement>("[data-feedback-link]");
+    if (link) link.href = linkFeedback();
   });
   document.querySelector<HTMLInputElement>("#novo-item")?.addEventListener("keydown", (evento) => {
     if (evento.key === "Enter") document.querySelector<HTMLButtonElement>('[data-acao="adicionar-lista"]')?.click();
@@ -470,7 +540,11 @@ app.addEventListener("click", (evento) => {
   if (acao === "ingrediente") selecionados.has(valor) ? selecionados.delete(valor) : selecionados.set(valor, { ingredienteId: valor });
   if (acao === "limpar") selecionados.clear();
   if (acao === "avancar" && etapa === 1 && !selecionados.size) mensagem = "Marca pelo menos 1 item pra continuar.";
-  else if (acao === "avancar") etapa = Math.min(4, etapa + 1);
+  else if (acao === "avancar") {
+    if (etapa === 1) registrarEvento("marcou_ingredientes", { quantidade: selecionados.size });
+    etapa = Math.min(4, etapa + 1);
+    if (etapa === 4) registrarEvento("chegou_resultados", { quantidade_ingredientes: selecionados.size });
+  }
   if (acao === "voltar") etapa = Math.max(1, etapa - 1);
   if (acao === "reiniciar") { etapa = 1; selecionados.clear(); }
   if (acao === "refeicao") filtros.refeicao = filtros.refeicao === valor ? undefined : valor as Meal;
@@ -483,13 +557,18 @@ app.addEventListener("click", (evento) => {
     filtros.restricoes = filtros.restricoes.includes(restricao) ? filtros.restricoes.filter((r) => r !== restricao) : [...filtros.restricoes, restricao];
   }
   if (acao === "fitness") filtros.fitness = filtros.fitness === valor ? undefined : valor as FitnessGoal;
-  if (acao === "receita") { receitaAberta = RECEITAS.find((r) => r.id === valor); passoAtual = 0; }
+  if (acao === "receita") { receitaAberta = RECEITAS.find((r) => r.id === valor); passoAtual = 0; if (receitaAberta) registrarEvento("abriu_receita"); }
   if (acao === "fechar-receita") receitaAberta = undefined;
-  if (acao === "favorita") { favoritas.has(valor) ? favoritas.delete(valor) : favoritas.add(valor); salvar("dpf-favoritas", [...favoritas]); }
-  if (acao === "comprar" && !listaCompras.includes(valor)) { listaCompras.push(valor); salvar("dpf-lista", listaCompras); mensagem = `${valor} entrou na lista.`; }
+  if (acao === "favorita") {
+    const adicionando = !favoritas.has(valor);
+    adicionando ? favoritas.add(valor) : favoritas.delete(valor);
+    salvar("dpf-favoritas", [...favoritas]);
+    if (adicionando) registrarEvento("favoritou");
+  }
+  if (acao === "comprar" && !listaCompras.includes(valor)) { listaCompras.push(valor); salvar("dpf-lista", listaCompras); mensagem = `${valor} entrou na lista.`; registrarEvento("adicionou_lista", { origem: "receita" }); }
   if (acao === "adicionar-lista") {
     const item = document.querySelector<HTMLInputElement>("#novo-item")?.value.trim() ?? "";
-    if (item && !listaCompras.includes(item)) { listaCompras.push(item); salvar("dpf-lista", listaCompras); }
+    if (item && !listaCompras.includes(item)) { listaCompras.push(item); salvar("dpf-lista", listaCompras); registrarEvento("adicionou_lista", { origem: "manual" }); }
     else if (!item) mensagem = "Escreve o item antes de adicionar.";
   }
   if (acao === "remover-lista") { listaCompras.splice(Number(valor), 1); salvar("dpf-lista", listaCompras); }
@@ -505,6 +584,13 @@ app.addEventListener("click", (evento) => {
     validacoes.push({ tempo: document.querySelector<HTMLInputElement>("#val-tempo")?.value, travou: document.querySelector<HTMLInputElement>("#val-travou")?.value, nota: document.querySelector<HTMLInputElement>("#val-nota")?.value });
     salvar("dpf-validacoes", validacoes); mensagem = "Sessão de teste salva neste aparelho.";
   }
+  if (acao === "feedback-tipo") feedbackTipo = feedbackTipo === valor ? "" : valor;
+  if (acao === "feedback-github") registrarEvento("feedback", { tipo: feedbackTipo || "geral", canal: "github" });
+  if (acao === "feedback-copiar") {
+    void navigator.clipboard?.writeText(textoFeedback());
+    feedbackMensagem = "Texto do feedback copiado. É só colar onde quiser enviar.";
+    registrarEvento("feedback", { tipo: feedbackTipo || "geral", canal: "copiar" });
+  }
   if (acao === "apagar-dados") { ["dpf-favoritas", "dpf-lista", "dpf-validacoes", "dpf-semana"].forEach((c) => localStorage.removeItem(c)); favoritas.clear(); listaCompras = []; validacoes = []; semana = []; mensagem = "Dados salvos apagados deste navegador."; }
   const culinaria = document.querySelector<HTMLSelectElement>("#culinaria")?.value;
   const uf = document.querySelector<HTMLSelectElement>("#uf")?.value;
@@ -516,3 +602,10 @@ app.addEventListener("click", (evento) => {
 });
 
 renderizar();
+
+/** PWA: registra o service worker só em contexto seguro (https/localhost). */
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker.register("./sw.js").catch(() => undefined);
+  });
+}
