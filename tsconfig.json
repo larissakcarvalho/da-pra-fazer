@@ -1,0 +1,1 @@
+{"compilerOptions":{"declaration":true,"exactOptionalPropertyTypes":true,"forceConsistentCasingInFileNames":true,"lib":["ES2022","DOM","DOM.Iterable"],"module":"NodeNext","moduleResolution":"NodeNext","noUncheckedIndexedAccess":true,"outDir":"dist","rootDir":".","sourceMap":true,"strict":true,"target":"ES2022"},"include":["src/**/*.ts","tests/**/*.ts"]}

@@ -1,0 +1,139 @@
+/**
+ * Tipos centrais do Dá pra Fazer.
+ *
+ * A regra de produto mais importante mora nestes tipos: uma receita só entra
+ * em "dá pra fazer agora" quando o ingrediente principal foi marcado pela
+ * pessoa e nenhum ingrediente essencial está faltando.
+ */
+
+/** Refeições atendidas pelo aplicativo, em todos os horários do dia. */
+export type Meal = "cafe-da-manha" | "almoco" | "lanche" | "janta" | "doce";
+
+/** Objetivos da categoria fitness. */
+export type FitnessGoal = "emagrecer" | "ganhar-massa" | "comer-melhor";
+
+/** Dietas selecionáveis na etapa de filtros. */
+export type Diet = "vegetariano" | "vegano" | "pescetariano";
+
+/** Restrições selecionáveis, combináveis com a dieta. */
+export type Restriction =
+  | "sem-gluten"
+  | "sem-leite"
+  | "sem-lactose"
+  | "sem-ovo"
+  | "sem-acucar";
+
+/** Camadas de resultado apresentadas para a pessoa. */
+export type MatchLayer = "agora" | "quase-la" | "vale-comprar";
+
+/** Categorias usadas para organizar os chips de ingredientes. */
+export type IngredientCategory =
+  | "geladeira-e-freezer"
+  | "hortifruti"
+  | "despensa"
+  | "temperos";
+
+/** Marcações nutricionais usadas pelos filtros de dieta e restrição. */
+export interface IngredientFlags {
+  /** Origem animal em geral: carne, peixe, ovo, leite, mel e derivados. */
+  animal?: boolean;
+  /** Carne de boi, porco, frango e embutidos de carne. */
+  carne?: boolean;
+  /** Peixes e frutos do mar. */
+  peixe?: boolean;
+  ovo?: boolean;
+  /** Leite e derivados, mesmo sem lactose. */
+  leite?: boolean;
+  lactose?: boolean;
+  gluten?: boolean;
+  /** Açúcar adicionado, mel, leite condensado e similares. */
+  acucarAdicionado?: boolean;
+}
+
+/** Um ingrediente do catálogo completo de seleção. */
+export interface Ingredient {
+  id: string;
+  nome: string;
+  categoria: IngredientCategory;
+  flags: IngredientFlags;
+  /** Termos alternativos aceitos na busca e na entrada por voz. */
+  sinonimos?: string[];
+}
+
+/** Ingrediente exigido por uma receita, com quantidade aproximada. */
+export interface RecipeIngredient {
+  ingredienteId: string;
+  quantidade: number;
+  unidade: string;
+  /** Essencial bloqueia a camada "agora" quando falta. */
+  essencial: boolean;
+}
+
+/** Tempero indicado no espaço próprio de temperos da receita. */
+export interface Seasoning {
+  nome: string;
+  quantidade: string;
+  momento: string;
+  essencial: boolean;
+  substituicao: string;
+}
+
+/** Receita completa, com redação própria e estimativas rotuladas. */
+export interface Recipe {
+  id: string;
+  titulo: string;
+  culinaria: string;
+  /** Unidade federativa, quando a receita representa um estado ou o DF. */
+  uf?: string | undefined;
+  refeicoes: Meal[];
+  minutos: number;
+  porcoes: number;
+  dificuldade: "facil" | "media";
+  panelas: number;
+  /** Ingrediente principal: sem ele marcado, nunca entra em "agora". */
+  principalId: string;
+  ingredientes: RecipeIngredient[];
+  temperos: Seasoning[];
+  passos: string[];
+  /** Estimativas por porção, nunca promessa de resultado. */
+  caloriasEstimadas: number;
+  proteinaEstimadaGramas: number;
+  /** Verdadeiro quando é uma versão rápida adaptada de um prato tradicional. */
+  versaoAdaptada: boolean;
+  observacao?: string;
+}
+
+/** Seleção feita pela pessoa na busca atual. Nada vem pré-marcado. */
+export interface SelectedIngredient {
+  ingredienteId: string;
+  /** Quantidade aproximada disponível, na mesma unidade da receita. */
+  quantidadeAproximada?: number | undefined;
+  /** Item que vai vencer e deve ser usado primeiro. */
+  usarPrimeiro?: boolean;
+}
+
+/** Filtros escolhidos nas etapas do fluxo. */
+export interface SearchFilters {
+  refeicao?: Meal | undefined;
+  minutosMaximos?: number | undefined;
+  umaPanelaSo?: boolean;
+  culinaria?: string | undefined;
+  uf?: string | undefined;
+  dieta?: Diet | undefined;
+  restricoes: Restriction[];
+  fitness?: FitnessGoal | undefined;
+  metaProteinaGramas?: number | undefined;
+}
+
+/** Resultado do motor de combinação, com explicação para a interface. */
+export interface MatchResult {
+  receita: Recipe;
+  camada: MatchLayer;
+  pontuacao: number;
+  aproveitados: string[];
+  faltantesEssenciais: string[];
+  faltantesOpcionais: string[];
+  principalFaltando: boolean;
+  salvaItemQueVaiVencer: boolean;
+  explicacao: string;
+}
