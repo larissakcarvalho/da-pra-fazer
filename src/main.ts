@@ -81,7 +81,7 @@ function paginaCabeca(titulo: string, subtitulo?: string): string {
 /** Card vazio tracejado com a ilustração gastronômica própria do projeto. */
 function cardVazio(titulo: string, texto: string, botao = ""): string {
   return `<div class="card-vazio">
-  <div class="card-vazio-arte"><img src="./assets/ingredientes.svg" alt="Ilustração de tomate, ovo frito, tigela de macarrão, cenoura, queijo, limão e pimenta" /></div>
+  <div class="card-vazio-arte"><img src="./assets/ingredientes.jpg" alt="Foto editorial de tigela verde de massa com tomate e manjericão, ovo frito, cenoura, limão, pimenta e queijo sobre linho creme" /></div>
   <h3>${titulo}</h3><p>${texto}</p>${botao}</div>`;
 }
 
@@ -218,28 +218,8 @@ function arteReceita(r: Recipe): string {
     chocolate: ["#6B4226", "#F2C14E", "#E8503A"], banana: ["#F7D154", "#FFF3D6", "#57B96F"],
     batata: ["#E8C98A", "#F2762E", "#57B96F"], tomate: ["#E8503A", "#F2762E", "#2E9E5B"],
   };
-  const [cor1, cor2, cor3] = paletas[r.principalId] ?? ["#F2762E", "#F5A623", "#57B96F"];
-  const semente = [...r.id].reduce((a, c) => a + c.charCodeAt(0), 0);
-  const giro = (semente % 24) - 12;
-  return `<div class="receita-arte" aria-hidden="true"><svg viewBox="0 0 320 150" preserveAspectRatio="xMidYMid slice">
-    <rect width="320" height="150" fill="#FFF1D8"/>
-    <circle cx="52" cy="26" r="34" fill="${cor3}" opacity="0.22"/>
-    <circle cx="292" cy="132" r="42" fill="${cor1}" opacity="0.28"/>
-    <circle cx="282" cy="24" r="7" fill="${cor2}"/>
-    <circle cx="34" cy="124" r="6" fill="${cor2}"/>
-    <g transform="rotate(${giro} 160 78)">
-      <ellipse cx="160" cy="86" rx="96" ry="46" fill="#FFFDF7"/>
-      <ellipse cx="160" cy="82" rx="96" ry="46" fill="none" stroke="#EADFC6" stroke-width="3"/>
-      <ellipse cx="160" cy="80" rx="72" ry="33" fill="${cor1}"/>
-      <ellipse cx="132" cy="72" rx="34" ry="15" fill="${cor2}" opacity="0.85"/>
-      <ellipse cx="190" cy="86" rx="28" ry="12" fill="${cor3}" opacity="0.8"/>
-      <circle cx="118" cy="84" r="7" fill="#FFF7E8"/><circle cx="162" cy="66" r="6" fill="#FFF7E8"/>
-      <circle cx="204" cy="74" r="7" fill="#E8503A"/><circle cx="146" cy="92" r="5" fill="#2E9E5B"/>
-      <path d="M138 44c-6-9 6-12 0-22M164 44c-6-9 6-12 0-22M190 44c-6-9 6-12 0-22" fill="none" stroke="#F2762E" stroke-width="6" stroke-linecap="round"/>
-    </g>
-    <path d="M238 52c14-12 30-12 40-2-8 12-26 14-40 2Z" fill="#2E9E5B"/>
-    <circle cx="66" cy="62" r="17" fill="#E8503A"/><circle cx="59" cy="55" r="5" fill="#FF8A70"/>
-  </svg><span class="receita-arte-selo">ilustração da casa</span></div>`;
+  // Foto editorial adulta do app (sem ilustração infantilizada).
+  return `<div class="receita-arte" aria-hidden="true"><img src="./assets/ingredientes.jpg" alt="" loading="lazy" /><span class="receita-arte-selo">foto editorial</span></div>`;
 }
 
 function cartaoReceita(resultado: ReturnType<typeof combinarReceitas>[number]): string {

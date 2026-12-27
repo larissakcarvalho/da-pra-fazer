@@ -416,7 +416,7 @@ main.com-barra { padding-bottom: 8rem; }
   border-bottom: 1px solid var(--linha);
   line-height: 0;
 }
-.receita-arte svg { width: 100%; height: 8.6rem; display: block; }
+.receita-arte img { width: 100%; height: 8.6rem; display: block; object-fit: cover; object-position: center 42%; }
 .receita-arte-selo {
   position: absolute; right: 0.7rem; bottom: 0.6rem; line-height: 1.2;
   background: rgb(255 253 247 / 0.92); color: var(--verde-escuro);
@@ -499,7 +499,7 @@ main.com-barra { padding-bottom: 8rem; }
   margin: 0; border: 0; border-radius: 1.4rem; overflow: hidden;
   box-shadow: 0 14px 28px rgb(0 0 0 / 0.28);
 }
-.detalhe-arte .receita-arte svg { height: 9.5rem; }
+.detalhe-arte .receita-arte img { height: 9.5rem; }
 .detalhe-culinaria {
   margin: 1.1rem 0 0.35rem; font-size: 0.85rem; font-weight: 900;
   letter-spacing: 0.07em; text-transform: uppercase; color: var(--laranja-claro);
@@ -607,7 +607,7 @@ footer strong { color: var(--tinta); font-size: 1.06rem; }
   .hero-sub { font-size: 1.14rem; }
   .painel { padding: 1.25rem 1.05rem; border-radius: 1.6rem; }
   .passo { font-size: 1.18rem; }
-  .receita-arte svg { height: 8rem; }
+  .receita-arte img { height: 8rem; }
 }
 
 /* ---------- Desktop: respiro, grade e barra de ação flutuante ---------- */
@@ -655,12 +655,12 @@ footer strong { color: var(--tinta); font-size: 1.06rem; }
   text-align: center;
 }
 .card-vazio-arte {
-  width: min(11rem, 64vw); aspect-ratio: 1; margin: 0 auto;
+  width: min(13.5rem, 72vw); aspect-ratio: 1; margin: 0 auto;
   background: #fdf3df; border: 1px solid #eadfc6; border-radius: 1.9rem;
   display: grid; place-items: center; overflow: hidden;
   box-shadow: 0 10px 24px rgb(94 70 35 / 0.1);
 }
-.card-vazio-arte img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.card-vazio-arte img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .card-vazio h3 {
   margin: 1.7rem 0 0; font-size: 1.5rem; font-weight: 800;
   letter-spacing: -0.02em; color: #1c2b1a;
