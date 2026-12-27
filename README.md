@@ -6,6 +6,9 @@ Receitas rápidas a partir dos ingredientes que você já tem em casa — para
 aquela hora em que você chega, esqueceu de fazer compras, olha a geladeira e
 só tem 4 ou 5 itens sem saber o que montar.
 
+**Use agora:** https://da-pra-fazer-two.vercel.app — sem cadastro, direto no
+navegador, e instalável na tela inicial do celular (PWA).
+
 ## O que o aplicativo faz
 
 - **Começo limpo:** nada vem pré-selecionado. Só conta o ingrediente que a
@@ -33,8 +36,13 @@ só tem 4 ou 5 itens sem saber o que montar.
   DF, massas italianas fáceis em destaque, quatro receitas de cada outra
   culinária incluída e um conjunto brasileiro do dia a dia. Versões rápidas
   de pratos tradicionais são rotuladas como adaptadas.
-- Favoritas, lista de compras compartilhável, cardápio semanal demonstrativo,
-  kit de validação com pessoas, fonte grande e alto contraste.
+- Favoritas, lista de compras compartilhável, cardápio da semana, fonte
+  grande e alto contraste.
+- **Instalável (PWA):** manifest, ícones próprios e service worker com rede
+  primeiro para o app nunca ficar preso numa versão antiga.
+- **Feedback “Contar como foi”:** opções rápidas e texto opcional, sempre
+  com prévia do que será enviado; a pessoa escolhe abrir uma issue pública
+  no GitHub ou copiar o texto. Nada é enviado escondido.
 
 ## Como rodar
 
@@ -69,6 +77,7 @@ src/
     recipes.ts          Base de receitas com redação própria
   lib/
     matching.ts         Motor de combinação e filtros
+    analytics.ts        Eventos mínimos de uso, sem dados pessoais
   main.ts               Interface em etapas
   styles.css            Identidade visual verde, laranja e creme
 tests/
@@ -77,15 +86,35 @@ scripts/
   build.mjs             Cópia dos arquivos estáticos para dist/
   serve.mjs             Servidor local de desenvolvimento
 assets/
-  logo.svg              Ilustração original do projeto
+  logo.svg, ingredientes.svg  Ilustrações originais do projeto
+  og.png                      Imagem de compartilhamento 1200×630
+  icon-*.png                  Ícones do PWA a partir da logo própria
+manifest.webmanifest          Manifest do PWA instalável
+sw.js                         Service worker (rede primeiro, cache offline)
 ```
 
 O projeto é escrito em **TypeScript** com modo estrito e não tem dependências
 de execução; o TypeScript é usado apenas como ferramenta de desenvolvimento.
 
+## Analytics e privacidade
+
+O app está instrumentado com o **Vercel Web Analytics**, mas ele só coleta
+depois de habilitar no painel: no projeto da Vercel, abra **Analytics →
+Web Analytics → Enable** e faça um novo deploy. Não é preciso nenhuma chave
+no código; sem habilitar, o script não envia nada e o app funciona igual.
+
+O que é medido são apenas contagens de uso: visitas, quantidade de
+ingredientes marcados (nunca quais), chegada aos resultados, abertura de
+receita, favoritar, pôr item na lista e feedback (tipo e canal). Nenhum
+nome, e-mail ou texto livre é enviado. A lista fechada de eventos fica em
+`src/lib/analytics.ts`, que descarta qualquer valor fora do formato seguro
+antes de sair do navegador. O aviso equivalente para quem usa está na aba
+**Mais → Privacidade**.
+
 ## Limites honestos desta versão
 
-- Não há conta, sincronização externa, domínio próprio nem cobrança real.
+- Não há conta, sincronização externa nem cobrança real. O endereço atual
+  ainda é o subdomínio da Vercel; domínio próprio é um passo futuro.
 - Favoritos, lista e sessões de validação ficam no navegador da pessoa.
 - A foto da geladeira é para conferência manual; nenhum item é aplicado sem
   confirmação.
