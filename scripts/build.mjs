@@ -7,7 +7,7 @@ await cp("manifest.webmanifest", "dist/manifest.webmanifest");
 await cp("sw.js", "dist/sw.js");
 for (const arquivo of [
   "logo.svg",
-  "ingredientes.svg",
+  "ingredientes.jpg",
   "og.png",
   "icon-192.png",
   "icon-512.png",
