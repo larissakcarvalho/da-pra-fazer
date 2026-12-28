@@ -184,8 +184,14 @@ async function chamarBanco(
     const resposta = await fetch(`${config.url}/rest/v1/${caminho}`, {
       method: init.method,
       headers: {
+        // A chave nova do Supabase (sb_secret_...) é opaca, não é JWT:
+        // ela vai só no cabeçalho apikey. Mandá-la também como
+        // "Authorization: Bearer" faz o PostgREST tentar lê-la como
+        // JWT e recusar a chamada. A chave legada (JWT) vai nos dois.
         apikey: config.chaveServico,
-        authorization: `Bearer ${config.chaveServico}`,
+        ...(config.chaveServico.startsWith("sb_")
+          ? {}
+          : { authorization: `Bearer ${config.chaveServico}` }),
         "content-type": "application/json",
         ...init.headers,
       },

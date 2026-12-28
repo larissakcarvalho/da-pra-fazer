@@ -326,3 +326,37 @@ test("apagar no servidor pede a ação certa e degrada sem servidor", async () =
     motivo: "codigo-invalido",
   });
 });
+
+test("função do servidor manda chave sb_secret só no apikey, sem Bearer", async () => {
+  // A chave nova do Supabase (sb_secret_...) não é JWT: se ela for
+  // também em "Authorization: Bearer", o PostgREST recusa a chamada
+  // e a sincronização responde banco-indisponivel.
+  const { POST } = await import("../api/sincronizar.js");
+  const cabecalhosVistos: Record<string, string>[] = [];
+  const fetchOriginal = globalThis.fetch;
+  const urlOriginal = process.env.SUPABASE_URL;
+  const chaveOriginal = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.SUPABASE_URL = "https://exemplo.supabase.co";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "sb_secret_de_teste";
+  globalThis.fetch = (async (_url: unknown, init?: { headers?: Record<string, string> }) => {
+    cabecalhosVistos.push(init?.headers ?? {});
+    return new Response(JSON.stringify([]), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const resposta = await POST(
+      new Request("https://exemplo.test/api/sincronizar", {
+        method: "POST",
+        body: JSON.stringify({ acao: "baixar", codigo: gerarCodigoSecreto() }),
+      }),
+    );
+    assert.equal(resposta.status, 200);
+    assert.equal(cabecalhosVistos[0]?.apikey, "sb_secret_de_teste");
+    assert.equal(cabecalhosVistos[0]?.authorization, undefined);
+  } finally {
+    globalThis.fetch = fetchOriginal;
+    if (urlOriginal === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = urlOriginal;
+    if (chaveOriginal === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = chaveOriginal;
+  }
+});
