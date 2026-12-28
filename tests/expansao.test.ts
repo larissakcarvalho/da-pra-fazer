@@ -16,6 +16,7 @@ import { DETALHES_RECEITAS } from "../src/data/detalhes-receitas.js";
 import { INGREDIENTES } from "../src/data/ingredients.js";
 import { FOTOS_PRATO_EXPANSAO, RECEITAS_EXPANSAO } from "../src/data/receitas-expansao.js";
 import { DETALHES_EXPANSAO } from "../src/data/detalhes-expansao.js";
+import { RECEITAS_LOTES } from "../src/data/receitas-lotes.js";
 import { combinarReceitas } from "../src/lib/matching.js";
 
 const PASTA_PRATOS = new URL("../../assets/pratos/", import.meta.url);
@@ -24,10 +25,11 @@ test("expansão tem 64 receitas, sem duplicar título nem id do restante do cat�
   assert.equal(RECEITAS_EXPANSAO.length, 64);
   assert.equal(Object.keys(DETALHES_EXPANSAO).length, 64);
   // A expansão já está integrada em RECEITAS: a "base" aqui é o
-  // restante do catálogo (principal + base aberta), sem ela.
+  // restante do catálogo (principal + base aberta + camadas + lotes
+  // de cobertura), sem ela.
   const idsExpansao = new Set(RECEITAS_EXPANSAO.map((r) => r.id));
   const restante = RECEITAS.filter((r) => !idsExpansao.has(r.id));
-  assert.equal(restante.length, 126);
+  assert.equal(restante.length, 236);
   const titulosBase = new Set(restante.map((r) => r.titulo));
   const idsBase = new Set(restante.map((r) => r.id));
   const titulos = new Set<string>();
@@ -84,9 +86,13 @@ test("temperos próprios: conjunto não se repete na expansão nem colide com a 
   // "brasileira do dia a dia", então não pode colidir com nenhum conjunto
   // existente dessa culinária nem entre si.
   const idsExpansao = new Set(RECEITAS_EXPANSAO.map((r) => r.id));
+  const idsLotes = new Set(RECEITAS_LOTES.map((r) => r.id));
   const conjuntosBase = new Set(
     RECEITAS.filter(
-      (r) => r.culinaria === "brasileira do dia a dia" && !idsExpansao.has(r.id),
+      (r) =>
+        r.culinaria === "brasileira do dia a dia" &&
+        !idsExpansao.has(r.id) &&
+        !idsLotes.has(r.id),
     ).map((r) => r.temperos.map((t) => t.nome).join("|")),
   );
   const conjuntos = new Set<string>();

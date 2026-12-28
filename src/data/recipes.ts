@@ -17,6 +17,7 @@ import { DETALHES_RECEITAS } from "./detalhes-receitas.js";
 import { RECEITAS_EXPANSAO } from "./receitas-expansao.js";
 import { RECEITAS_BASE_ABERTA } from "./receitas-base-aberta.js";
 import { RECEITAS_CAMADAS } from "./receitas-camadas.js";
+import { RECEITAS_LOTES } from "./receitas-lotes.js";
 
 /**
  * Quantidade padrão de cada ingrediente para 2 porções, com unidade realista
@@ -398,12 +399,15 @@ const DEFINICOES: ReceitaCurta[] = [
 /**
  * Todas as receitas disponíveis para busca e combinação: a base
  * principal (109), a expansão do dia a dia brasileiro (64), o lote
- * da base aberta adaptado do Based Cooking (5) e o lote das camadas
- * regional/fitness (12) — 190 no total.
+ * da base aberta adaptado do Based Cooking (5), o lote das camadas
+ * regional/fitness (12) e os lotes 1 e 2 de cobertura (110: café,
+ * lanche, embutidos, porco, sobras, legumes da feira, vegano e
+ * regional simples) — 300 no total.
  */
 export const RECEITAS: Recipe[] = [
   ...DEFINICOES.map(montar),
   ...RECEITAS_EXPANSAO,
   ...RECEITAS_BASE_ABERTA,
   ...RECEITAS_CAMADAS,
+  ...RECEITAS_LOTES,
 ];

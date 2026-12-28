@@ -13,6 +13,7 @@ import type { Recipe } from "../types.js";
 import { FOTOS_PRATO_EXPANSAO } from "../data/receitas-expansao.js";
 import { FOTOS_PRATO_BASE_ABERTA } from "../data/receitas-base-aberta.js";
 import { FOTOS_PRATO_CAMADAS } from "../data/receitas-camadas.js";
+import { FOTOS_PRATO_LOTES } from "../data/receitas-lotes.js";
 
 /** Categorias de imagem disponíveis em assets/receitas/. */
 export type RecipeImageCategory =
@@ -240,10 +241,12 @@ export const FOTOS_PRATO: ReadonlySet<string> = new Set([
   "wrap-de-frango-com-alface",
   "yakisoba-de-frango",
   // Expansão do dia a dia (64), base aberta (5) e camadas
-  // regional/fitness (12, cobertura fechada em 190/190).
+  // regional/fitness (12) e lotes 1 e 2 de cobertura (110,
+  // cobertura fechada em 300/300).
   ...FOTOS_PRATO_EXPANSAO,
   ...FOTOS_PRATO_BASE_ABERTA,
   ...FOTOS_PRATO_CAMADAS,
+  ...FOTOS_PRATO_LOTES,
 ]);
 
 /**

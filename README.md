@@ -38,11 +38,14 @@ navegador, e instalável na tela inicial do celular (PWA).
   pescetariano, sem glúten, sem leite, sem lactose, sem ovo e sem açúcar.
 - **Espaço de temperos em cada receita:** quantidade, momento de uso,
   essencial ou opcional e substituições.
-- **190 receitas** com redação própria: base principal com uma de cada
+- **300 receitas** com redação própria: base principal com uma de cada
   estado brasileiro e do DF e culinárias do mundo, expansão brasileira do
   dia a dia, regional de verdade com Ceará primeiro (baião, peixada,
   cuscuz com ovo e queijo coalho, mungunzá salgado), proteicas rápidas e
-  versões sem glúten/sem leite, e 5 receitas adaptadas de dados factuais
+  versões sem glúten/sem leite, lotes de cobertura de café, lanche,
+  embutidos, porco, sobras, legumes da feira, vegano e regional simples
+  (110 receitas curtas, pensadas para a geladeira de 4 ou 5 itens), e
+  5 receitas adaptadas de dados factuais
   do Based Cooking (domínio público/The Unlicense, passos reescritos).
   Versões rápidas de pratos tradicionais são rotuladas como adaptadas.
 - **Minhas receitas:** cadastro das receitas da própria pessoa (começa

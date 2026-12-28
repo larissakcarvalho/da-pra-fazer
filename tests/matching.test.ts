@@ -82,10 +82,10 @@ test("dietas e restrições são respeitadas de verdade", () => {
   assert.ok(semGluten.every((r) => respeitaRestricoes(r.receita, ["sem-gluten"])));
 });
 
-test("cobertura: 190 receitas, 27 UFs e italianas em destaque", () => {
+test("cobertura: 300 receitas, 27 UFs e italianas em destaque", () => {
   // 109 da base principal + 64 da expansão + 5 da base aberta
-  // + 12 das camadas regional/fitness.
-  assert.equal(RECEITAS.length, 190);
+  // + 12 das camadas regional/fitness + 110 dos lotes de cobertura.
+  assert.equal(RECEITAS.length, 300);
   assert.equal(new Set(RECEITAS.map((r) => r.uf).filter(Boolean)).size, 27);
   assert.equal(RECEITAS.filter((r) => r.culinaria === "italiana").length, 9);
   for (const culinaria of ["japonesa", "indiana", "peruana"]) {

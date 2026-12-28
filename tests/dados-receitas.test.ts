@@ -13,6 +13,7 @@ import { DETALHES_RECEITAS } from "../src/data/detalhes-receitas.js";
 import { DETALHES_EXPANSAO } from "../src/data/detalhes-expansao.js";
 import { DETALHES_BASE_ABERTA } from "../src/data/detalhes-base-aberta.js";
 import { DETALHES_CAMADAS } from "../src/data/detalhes-camadas.js";
+import { DETALHES_LOTES } from "../src/data/receitas-lotes.js";
 import { INGREDIENTES } from "../src/data/ingredients.js";
 
 /** Passos genéricos que montar() gerava para todas as receitas. */
@@ -29,16 +30,17 @@ const porTitulo = (titulo: string) => {
   return receita;
 };
 
-test("são 190 receitas, todas com detalhes próprios e porções base 2", () => {
+test("são 300 receitas, todas com detalhes próprios e porções base 2", () => {
   // 109 da base principal + 64 da expansão + 5 da base aberta
-  // + 12 das camadas regional/fitness.
-  assert.equal(RECEITAS.length, 190);
+  // + 12 das camadas regional/fitness + 110 dos lotes de cobertura.
+  assert.equal(RECEITAS.length, 300);
   assert.equal(Object.keys(DETALHES_RECEITAS).length, 109);
   assert.equal(Object.keys(DETALHES_EXPANSAO).length, 64);
   assert.equal(Object.keys(DETALHES_BASE_ABERTA).length, 5);
   assert.equal(Object.keys(DETALHES_CAMADAS).length, 12);
-  const detalhes = { ...DETALHES_RECEITAS, ...DETALHES_EXPANSAO, ...DETALHES_BASE_ABERTA, ...DETALHES_CAMADAS };
-  assert.equal(Object.keys(detalhes).length, 190);
+  assert.equal(Object.keys(DETALHES_LOTES).length, 110);
+  const detalhes = { ...DETALHES_RECEITAS, ...DETALHES_EXPANSAO, ...DETALHES_BASE_ABERTA, ...DETALHES_CAMADAS, ...DETALHES_LOTES };
+  assert.equal(Object.keys(detalhes).length, 300);
   for (const receita of RECEITAS) {
     assert.ok(detalhes[receita.titulo], `sem detalhes: ${receita.titulo}`);
     assert.equal(receita.porcoes, 2, receita.titulo);

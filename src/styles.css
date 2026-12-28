@@ -1343,3 +1343,171 @@ footer strong { color: var(--tinta); font-size: 1.06rem; }
 .selo.importada { background: var(--verde-claro); color: var(--verde-escuro); }
 .receita-importada .receita-topo { justify-content: space-between; }
 .importada-detalhe > button { margin-top: 1rem; }
+
+/* =====================================================================
+ * Refino visual (auditoria de 28/12): ajustes sutis de densidade,
+ * hierarquia e contraste sobre o design aprovado — mesma identidade
+ * verde/laranja/creme, mesmo hero, mesmas pílulas e chips grandes.
+ * Objetivo: menos rolagem até o conteúdo (chips, primeira receita,
+ * ingredientes) e topo fixo mais baixo, sem redesenhar nada.
+ * ===================================================================== */
+
+:root {
+  /* Texto secundário um tom mais escuro: contraste melhor no creme. */
+  --tinta-suave: #43584a;
+  /* Raio único um pouco menor, para painel e card conversarem. */
+  --raio: 24px;
+}
+
+/* Topo fixo mais baixo: marca e abas respiram menos, sobra tela. */
+.topo { padding: 0.55rem 0.75rem 0.6rem; }
+.marca { margin-bottom: 0.35rem; }
+.marca strong { font-size: 1.08rem; }
+.abas button { min-height: 2.6rem; padding-block: 0.45rem; color: #5c6d5e; }
+.abas button[aria-current="page"] { color: #fff; }
+
+/* Etapas um pouco mais baixas, sem perder o tamanho de toque. */
+.etapas { margin-bottom: 0.8rem; }
+.etapas li { min-height: 2.55rem; font-size: 0.95rem; }
+
+/* Resumo "você marcou" compacto: ele se repete em todas as etapas,
+   então não pode ocupar um quarto da tela em cada uma. */
+.resumo { padding: 0.55rem 0.75rem; margin-top: 0.7rem; border-radius: 1.1rem; }
+.resumo-titulo { font-size: 0.76rem; }
+.resumo-chip { min-height: 1.9rem; padding: 0.28rem 0.62rem; font-size: 0.84rem; }
+.resumo-limpar { min-height: 1.9rem; font-size: 0.84rem; }
+
+/* Hero: mesma presença aprovada, ~10% mais baixo no celular. */
+.hero { padding: 1.45rem 1.2rem 1.6rem; border-radius: 2rem; }
+.hero-frase { margin-bottom: 1.15rem; padding-block: 0.62rem; }
+.hero-sub { margin-top: 1.05rem; font-size: 1.08rem; }
+.hero-pilulas { margin-top: 1.1rem; }
+.hero-pilulas li { min-height: 2.4rem; }
+.hero-estado { margin-top: 0.95rem; padding-block: 0.65rem; }
+
+/* Itens: os dois textos explicativos antes dos chips encolhem,
+   para a primeira categoria aparecer sem tanta rolagem. */
+.ingredientes-secao { margin-top: 1.1rem; }
+.foto-nota { font-size: 0.86rem; margin-top: 0.5rem; }
+.ingredientes-nota { margin-top: 1rem; font-size: 0.98rem; line-height: 1.42; }
+.categoria-bloco { margin-top: 1.3rem; }
+.categoria { min-height: 3.1rem; margin-bottom: 0.8rem; font-size: 1.18rem; }
+.categoria-conta { min-height: 1.95rem; font-size: 0.92rem; }
+.chip { min-height: 3rem; padding: 0.55rem 0.74rem; font-size: 0.97rem; }
+.busca input { min-height: 3.3rem; }
+.busca-acoes .botao { min-height: 3rem; }
+.busca input::placeholder, .lista-adicionar input::placeholder,
+.feedback-campo textarea::placeholder { color: #71816f; }
+
+/* Painéis e grupos: menos respiro interno, mesma hierarquia. */
+.painel { padding: 1.15rem 1.05rem; margin: 0.85rem 0; }
+.painel-cabeca h2 { font-size: clamp(1.45rem, 5.4vw, 2.1rem); }
+.grupo { margin-top: 1.25rem; }
+.grupo h3, .quantidades h3, .detalhe-secao h3 { font-size: 1.05rem; margin-bottom: 0.6rem; }
+
+/* Barra de ação: CTA continua grande, barra fica mais baixa. */
+.barra-acao { padding-block: 0.65rem calc(0.65rem + env(safe-area-inset-bottom)); }
+.barra-acao .cta { min-height: 3.5rem; }
+.barra-acao > p { font-size: 0.86rem; }
+
+/* Resultados: básicos e desbloqueio mais discretos ainda, para a
+   primeira receita chegar mais cedo na tela. */
+.resultados-cabeca { margin-top: 1rem; }
+.basicos-cozinha { padding: 0.5rem 0.7rem; margin-top: 0.65rem; }
+.basicos-cozinha p { font-size: 0.85rem; }
+.desbloqueio { margin-top: 0.7rem; }
+.desbloqueio-titulo { display: flex; flex-wrap: wrap; gap: 0.2rem 0.45rem; align-items: baseline; }
+.desbloqueio-lista li { padding-block: 0.16rem; }
+.tenho-botao { min-height: 1.9rem; }
+.camada { margin-top: 1.35rem; }
+.camada-cabeca h3 { font-size: 1.25rem; }
+.camada-desc { margin-bottom: 0.75rem; font-size: 0.92rem; }
+
+/* Card de receita: foto um pouco mais baixa e miolo mais junto,
+   sem perder a foto grande nem o botão laranja. */
+.receita { gap: 0.45rem; padding: 0 1rem 1rem; }
+.receita-arte { margin: 0 -1rem 0.2rem; }
+.receita-arte img { height: 7.4rem; }
+.selo { font-size: 0.76rem; padding: 0.3rem 0.7rem; }
+.favoritar { width: 2.65rem; height: 2.65rem; font-size: 1.22rem; }
+.receita h3 { font-size: 1.28rem; }
+.meta-pilulas li { font-size: 0.8rem; padding: 0.24rem 0.62rem; }
+.receita-explicacao { font-size: 0.94rem; line-height: 1.45; }
+.receita-nutri { padding-top: 0.6rem; font-size: 0.9rem; }
+.receita-abrir { min-height: 3rem; }
+
+/* Detalhe: hero mais baixo e o círculo tracejado longe dos botões
+   (antes a linha atravessava o "Compartilhar receita"). */
+.detalhe-hero { padding: 1.05rem 1.15rem 1.3rem; border-radius: 2rem; }
+.detalhe-hero::after {
+  right: -5.5rem; bottom: -7.5rem;
+  border-color: rgb(255 247 232 / 0.13);
+}
+.detalhe-arte { margin-top: 0.85rem; }
+.detalhe-arte .receita-arte img { height: 8.4rem; }
+.detalhe-culinaria { margin-top: 0.9rem; }
+.detalhe-hero h2 { margin-bottom: 0.8rem; font-size: clamp(1.75rem, 7vw, 2.5rem); }
+.detalhe-acoes { margin-top: 0.8rem; }
+.detalhe-acoes .mini-botao.grande { min-height: 2.6rem; padding: 0.5rem 0.95rem; font-size: 0.9rem; }
+.detalhe-secao { padding: 1.1rem 1rem; }
+
+/* Ingredientes e porções: caixas mais baixas, leitura de relance. */
+.porcoes { padding: 0.55rem 0.8rem; margin-bottom: 0.75rem; }
+.checklist { gap: 0.42rem; }
+.checklist li { padding: 0.55rem 0.8rem; border-radius: 0.9rem; }
+.check { width: 1.7rem; height: 1.7rem; font-size: 0.88rem; }
+.temperos li { padding: 0.75rem 0.9rem; }
+.passo { padding: 1.1rem 1.1rem; }
+
+/* Favoritas, Lista e Mais: títulos e cards vazios um pouco menores,
+   mantendo o card tracejado com imagem central do design aprovado. */
+.pagina-cabeca { margin: 1.2rem 0.15rem 1.1rem; }
+.pagina-cabeca h2 { font-size: clamp(2.1rem, 9vw, 2.7rem); }
+.pagina-cabeca p { font-size: 1rem; }
+.card-vazio { padding: 1.9rem 1.4rem 2.1rem; border-radius: 1.75rem; }
+.card-vazio-arte { width: min(11.5rem, 66vw); border-radius: 1.6rem; }
+.card-vazio h3 { margin-top: 1.35rem; font-size: 1.38rem; }
+.card-vazio p { font-size: 1rem; }
+.card-vazio-botao { margin-top: 1.3rem; }
+.secao-mais { padding: 1.3rem 1.2rem; margin: 0.9rem 0; border-radius: 1.75rem; }
+.secao-mais h3 { font-size: 1.35rem; margin-bottom: 0.8rem; }
+.secao-mais p { font-size: 1rem; }
+.sobre .sobre-autoria strong { font-size: 1.3rem; }
+
+/* Botão desativado legível (antes o texto bege sumia no fundo bege). */
+.botao:disabled, .botao.laranja:disabled, .botao.claro:disabled {
+  background: #eadfc4; color: #6f6046;
+}
+
+/* Rodapé mais curto. */
+footer { padding: 1.4rem 1.4rem 2.1rem; font-size: 0.94rem; }
+
+@media (max-width: 47.99rem) {
+  .hero h1 { font-size: 3.55rem; }
+  .painel { padding: 1.1rem 1rem; border-radius: 1.5rem; }
+  .receita-arte img { height: 7rem; }
+}
+
+@media (min-width: 48rem) {
+  .topo { padding: 0.6rem 1.6rem 0.65rem; }
+  main { padding-top: 1.3rem; }
+  /* Hero da web: o conteúdo ocupava só a metade esquerda e a direita
+     era um vazio verde. Título maior e anéis decorativos discretos
+     à direita equilibram sem ilustração nova. */
+  .hero { padding: 2.2rem 2.6rem; }
+  .hero::before, .hero::after {
+    content: ""; position: absolute; border-radius: 50%;
+    border: 2px dashed rgb(255 247 232 / 0.18); pointer-events: none;
+  }
+  .hero::before { width: 22rem; height: 22rem; right: -6rem; top: -9rem; }
+  .hero::after { width: 13rem; height: 13rem; right: 5.5rem; bottom: -7rem; border-color: rgb(255 179 126 / 0.28); }
+  .hero h1 { font-size: clamp(4.4rem, 6.4vw, 5.9rem); }
+  .hero-sub { max-width: 34rem; }
+  .painel { padding: 1.6rem 1.8rem; }
+  .grade { gap: 1.1rem; }
+  .receita-arte img { height: 8rem; }
+  .detalhe-arte .receita-arte img { height: 11rem; }
+  .mais-grade { gap: 1.1rem; }
+  .chip:hover { border-color: #c9b98f; }
+  .mini-botao:hover { background: var(--verde-claro); }
+}
