@@ -9,6 +9,13 @@ import { RECEITAS } from "./data/recipes.js";
 import { combinarReceitas, respeitaDieta, respeitaRestricoes } from "./lib/matching.js";
 import { registrarEvento } from "./lib/analytics.js";
 import { imagemReceita } from "./lib/recipe-image.js";
+import { reconhecerFotoGeladeira } from "./lib/geladeira-cliente.js";
+import { itensParaConfirmacao, type ItemParaConfirmacao } from "./lib/geladeira.js";
+import {
+  apagarNoServidor, esquecerCodigo, gerarCodigoSecreto, guardarCodigo,
+  lerCodigoGuardado, marcarAlteracao, sincronizarAgora,
+  type ColecaoSincronizavel,
+} from "./lib/sincronizacao.js";
 import {
   BASICOS_SUGERIDOS, DIAS_SEMANA, METODO_ESTIMATIVA, alternativasDoDia,
   basicosParaMatching, cronometroZerado, decorridoCronometro, escalarQuantidade,
@@ -42,11 +49,30 @@ const timers: number[] = [];
 const ler = <T>(chave: string, padrao: T): T => {
   try { return JSON.parse(localStorage.getItem(chave) ?? "null") ?? padrao; } catch { return padrao; }
 };
-const salvar = (chave: string, valor: unknown) => localStorage.setItem(chave, JSON.stringify(valor));
+/** Coleção sincronizável de cada chave local (sessões de teste ficam fora). */
+const COLECAO_DA_CHAVE: Record<string, ColecaoSincronizavel> = {
+  "dpf-favoritas": "favoritas",
+  "dpf-lista": "lista",
+  "dpf-historico": "historico",
+  "dpf-semana": "semana",
+  "dpf-perfil": "perfil",
+  "dpf-preferencias": "preferencias",
+};
+/**
+ * Salva no navegador e carimba a alteração para a sincronização opcional
+ * (última escrita vence por coleção). As migrações de abertura passam
+ * `carimbar: false`: abrir o app não é edição e não pode vencer, na
+ * mesclagem, uma edição de verdade feita em outro aparelho.
+ */
+const salvar = (chave: string, valor: unknown, carimbar = true) => {
+  localStorage.setItem(chave, JSON.stringify(valor));
+  const colecao = COLECAO_DA_CHAVE[chave];
+  if (carimbar && colecao) marcarAlteracao(localStorage, colecao);
+};
 let favoritas = new Set<string>(ler<string[]>("dpf-favoritas", []));
 // Lista: formato antigo (só textos) migra para itens com "comprado".
 let listaCompras: ItemLista[] = migrarLista(ler<unknown>("dpf-lista", []));
-salvar("dpf-lista", listaCompras);
+salvar("dpf-lista", listaCompras, false);
 // Histórico "fiz essa": só neste navegador, um registro por receita.
 let historico: RegistroFeita[] = sanitizarHistorico(
   ler<unknown>("dpf-historico", []),
@@ -55,7 +81,7 @@ let historico: RegistroFeita[] = sanitizarHistorico(
 let validacoes = ler<SessaoValidacao[]>("dpf-validacoes", []);
 // Semana: migra o formato antigo (lista de ids) para seg–dom com segurança.
 let semana: Semana = migrarSemana(ler<unknown>("dpf-semana", null), new Set(RECEITAS.map((r) => r.id)));
-salvar("dpf-semana", semana);
+salvar("dpf-semana", semana, false);
 // Perfil opcional: só existe com consentimento explícito (ver aba Mais).
 // Ao abrir, ele NUNCA pré-seleciona nada: só aplica se a pessoa pedir.
 let perfil: Perfil | undefined = sanitizarPerfil(ler<unknown>("dpf-perfil", null));
@@ -73,10 +99,37 @@ let porcoesDetalhe: number | null = null;
 /** Itens entendidos pela voz, aguardando confirmação dentro do app. */
 let vozItens: string[] | null = null;
 let vozMensagem = "";
+/**
+ * Foto da geladeira: a foto escolhida só sai do aparelho depois do
+ * consentimento explícito na tela; o reconhecimento devolve sugestões
+ * para confirmar item a item e nada é marcado sem confirmação. Sem
+ * chave, com limite estourado ou sem rede, cai na conferência manual.
+ */
+type EstadoFoto = "" | "consentimento" | "reconhecendo" | "confirmar" | "manual";
+let fotoEstado: EstadoFoto = "";
+let fotoArquivo: File | null = null;
+let fotoConsentimento = false;
+let fotoMensagem = "";
+let fotoItens: ItemParaConfirmacao[] | null = null;
+/** Caixas marcadas na confirmação (só estas entram, ao confirmar). */
+const fotoConfirmados = new Set<string>();
+let fotoRestantesHoje: number | undefined;
+let fotoCancelamento: AbortController | null = null;
 /** Mensagens próprias de cada seção da aba Mais, perto do botão usado. */
 let perfilMensagem = "";
 let semanaMensagem = "";
 let validacaoMensagem = "";
+/**
+ * Sincronização opcional por código secreto (aba Mais). Desligada por
+ * padrão: sem código guardado, nada sai do aparelho e o app é 100%
+ * local. Sem servidor configurado, sincronizar avisa e não apaga nada.
+ */
+let sincMensagem = "";
+let sincOcupado = false;
+let sincMostrarCodigo = false;
+let sincConfirmarNovoCodigo = false;
+let sincConfirmarApagarServidor = false;
+let sincConfirmarEsquecer = false;
 /** Cronômetro guiado da validação; o relógio atualiza sem redesenhar a tela. */
 let cronometro: Cronometro = cronometroZerado();
 let cronometroIntervalo: number | null = null;
@@ -342,6 +395,139 @@ function indicadorEtapas(): string {
     <button class="resumo-limpar" data-acao="limpar">Limpar</button></div>` : ""}`;
 }
 
+/**
+ * Painel da foto da geladeira, em etapas na própria tela de itens:
+ * consentimento explícito antes de enviar, reconhecimento com cancelar,
+ * confirmação item a item (caixa e confiança) e, em qualquer falha ou
+ * recusa, a conferência manual de sempre com a foto à vista. Nada é
+ * marcado sem a pessoa confirmar.
+ */
+function painelFoto(): string {
+  if (!fotoEstado) return "";
+  const previa = fotoUrl
+    ? `<img class="foto-previa" src="${fotoUrl}" alt="Foto da sua geladeira escolhida para conferência" />`
+    : "";
+  if (fotoEstado === "consentimento") {
+    return `<div class="foto-painel" role="group" aria-label="Consentimento para reconhecer a foto">
+    ${previa}
+    <h3>Reconhecer os itens desta foto?</h3>
+    <p>Antes de enviar, o combinado, sem letra miúda: a foto é <strong>reduzida no seu
+    aparelho</strong> e a versão reduzida é enviada para reconhecimento — ela
+    <strong>passa pelo Google</strong> (modelo de visão) só para listar os itens.
+    <strong>A gente não guarda a foto</strong>: nem aqui, nem no servidor. O que pode
+    ficar é só a lista de itens que você confirmar, igual a marcar na mão.</p>
+    <p>Fotografa só a geladeira ou a despensa: a foto pode mostrar mais do que comida
+    (pessoas, documentos, a casa).</p>
+    <label class="consentimento foto-consentimento">
+      <input type="checkbox" id="foto-consentimento" ${fotoConsentimento ? "checked" : ""} />
+      <span>Eu consinto em enviar esta foto reduzida para reconhecimento, sabendo que
+      ela passa pelo Google e não é armazenada.</span></label>
+    <div class="lista-acoes foto-acoes">
+      <button class="botao laranja" data-acao="foto-enviar" ${fotoConsentimento ? "" : "disabled"}>Enviar para reconhecer</button>
+      <button class="botao claro" data-acao="foto-manual">Não enviar: confiro na mão</button>
+    </div>
+    ${fotoConsentimento ? "" : `<p class="nota">Marque o consentimento para liberar o envio. Sem ele, a foto não sai do aparelho.</p>`}
+    </div>`;
+  }
+  if (fotoEstado === "reconhecendo") {
+    return `<div class="foto-painel" role="group" aria-label="Reconhecendo a foto">
+    ${previa}
+    <h3>Reconhecendo a foto…</h3>
+    <p class="foto-espera" role="status">Reduzindo no aparelho e enviando para reconhecimento.
+    Leva alguns segundos — nada é marcado sozinho, você confere item a item depois.</p>
+    <div class="lista-acoes foto-acoes">
+      <button class="botao claro" data-acao="foto-cancelar-envio">Cancelar envio</button>
+    </div></div>`;
+  }
+  if (fotoEstado === "confirmar" && fotoItens) {
+    const novos = fotoItens.filter((item) => !item.jaMarcado);
+    const marcados = novos.filter((item) => fotoConfirmados.has(item.id)).length;
+    return `<div class="foto-painel" role="group" aria-label="Confirmar itens reconhecidos na foto">
+    ${previa}
+    <h3>Parece que tem estes itens</h3>
+    <p>A confiança é estimativa do reconhecimento, não certeza. Confere um a um:
+    só entra o que ficar marcado aqui, e nada foi marcado ainda.</p>
+    <ul class="foto-itens">${fotoItens.map((item) => {
+      const porcentagem = Math.round(item.confianca * 100);
+      return `<li class="foto-item ${item.jaMarcado ? "ja-marcado" : ""}">
+      <label class="foto-item-rotulo">
+        <input type="checkbox" data-foto-item="${esc(item.id)}"
+          ${item.jaMarcado || fotoConfirmados.has(item.id) ? "checked" : ""}
+          ${item.jaMarcado ? "disabled" : ""}
+          aria-label="Confirmar ${esc(item.nome)} reconhecido na foto" />
+        <span class="foto-item-nome">${esc(item.nome)}</span>
+        ${item.jaMarcado ? `<span class="foto-ja-marcado">já marcado</span>` : ""}
+      </label>
+      <span class="foto-confianca" title="Confiança estimada do reconhecimento">
+        <span class="foto-confianca-barra" aria-hidden="true"><span style="width:${porcentagem}%"></span></span>
+        ${porcentagem}% de confiança</span>
+      </li>`;
+    }).join("")}</ul>
+    ${fotoRestantesHoje !== undefined
+      ? `<p class="nota">Restam ${fotoRestantesHoje} ${fotoRestantesHoje === 1 ? "reconhecimento" : "reconhecimentos"} de foto hoje neste endereço.</p>`
+      : ""}
+    <div class="lista-acoes foto-acoes">
+      <button class="botao laranja" id="foto-confirmar" data-acao="foto-confirmar" ${marcados ? "" : "disabled"}>Marcar itens confirmados (${marcados})</button>
+      <button class="botao claro" data-acao="foto-descartar">Não marcar nada</button>
+    </div></div>`;
+  }
+  // Conferência manual: recusa, foto vazia, limite, erro ou sem chave.
+  return `<div class="aviso foto-aviso">${previa}
+  <p>${esc(fotoMensagem || "Confira a foto e marque abaixo os itens que você reconhece. Nada é aplicado sem sua confirmação.")}</p>
+  <div class="lista-acoes foto-acoes">
+    <button class="botao claro" data-acao="foto-fechar">Fechar a foto</button>
+  </div></div>`;
+}
+
+/** Limpa a foto e o estado do painel, liberando a prévia da memória. */
+function limparFoto(): void {
+  if (fotoUrl) URL.revokeObjectURL(fotoUrl);
+  fotoUrl = "";
+  fotoArquivo = null;
+  fotoEstado = "";
+  fotoConsentimento = false;
+  fotoItens = null;
+  fotoConfirmados.clear();
+  fotoRestantesHoje = undefined;
+  fotoMensagem = "";
+}
+
+/**
+ * Envia a foto consentida para reconhecimento e organiza a saída:
+ * itens para confirmar um a um, ou conferência manual com a mensagem
+ * honesta do motivo (sem chave, limite do dia, erro de rede...).
+ */
+async function enviarFoto(): Promise<void> {
+  if (!fotoArquivo || !fotoConsentimento) return;
+  fotoEstado = "reconhecendo";
+  fotoMensagem = "";
+  fotoCancelamento = new AbortController();
+  renderizar();
+  const resultado = await reconhecerFotoGeladeira(fotoArquivo, {
+    sinal: fotoCancelamento.signal,
+  });
+  const cancelado = fotoCancelamento.signal.aborted;
+  fotoCancelamento = null;
+  if (cancelado) {
+    fotoEstado = "manual";
+    fotoMensagem = "Envio cancelado: a foto não foi reconhecida. Confere a foto e marca abaixo os itens que você reconhece — nada foi marcado.";
+  } else if (!resultado.ok) {
+    fotoEstado = "manual";
+    fotoMensagem = `${resultado.mensagem} A foto continua aqui para conferência manual: marca abaixo o que você reconhece — nada foi marcado.`;
+  } else if (!resultado.itens.length) {
+    fotoEstado = "manual";
+    fotoMensagem = "Não reconheci nenhum item do catálogo nessa foto. Confere a foto e marca na mão abaixo — nada foi marcado.";
+  } else {
+    fotoItens = itensParaConfirmacao(resultado.itens, new Set(selecionados.keys()));
+    fotoConfirmados.clear();
+    // Caixa nasce marcada só onde a confiança é alta; quem decide é a pessoa.
+    fotoItens.forEach((item) => { if (item.sugeridoConfirmado) fotoConfirmados.add(item.id); });
+    fotoRestantesHoje = resultado.restantesHoje;
+    fotoEstado = "confirmar";
+  }
+  renderizar();
+}
+
 function etapaIngredientes(): string {
   const categorias = ["geladeira-e-freezer", "hortifruti", "despensa", "temperos"];
   const ordemGeladeira = ["ovo", "frango", "peito-frango", "carne-moida", "carne", "contrafile", "patinho", "peixe", "tilapia", "sardinha", "atum", "presunto", "linguica", "queijo-mussarela", "queijo-coalho", "queijo-minas", "requeijao", "leite", "creme-de-leite", "manteiga", "camarao", "sururu", "bacalhau", "carne-de-sol", "bacon", "queijo-parmesao", "iogurte", "tambaqui", "pacu", "leite-condensado"];
@@ -359,8 +545,10 @@ function etapaIngredientes(): string {
   </div>
   <div class="busca-acoes">
     <button class="botao" data-acao="voz"><span aria-hidden="true">🎙</span> Falar itens</button>
-    <label class="botao claro" for="foto"><span aria-hidden="true">📷</span> Foto geladeira</label><input id="foto" type="file" accept="image/*" hidden />
+    <label class="botao claro" for="foto"><span aria-hidden="true">📷</span> Foto geladeira</label><input id="foto" type="file" accept="image/*" capture="environment" hidden />
   </div>
+  <p class="foto-nota">Na foto da geladeira, nada sai do aparelho sem você consentir na tela seguinte:
+  a foto é reduzida aqui e enviada para reconhecimento (passa pelo Google). A gente não guarda a foto.</p>
   ${suportaReconhecimento() ? "" : `<p class="aviso" role="status">Falar itens não funciona neste navegador (ele não tem reconhecimento de voz). Use a busca ou os chips abaixo — o resto do app funciona igual.</p>`}
   ${vozMensagem ? `<p class="aviso" role="status">${esc(vozMensagem)}</p>` : ""}
   ${vozItens ? `<div class="voz-confirmacao" role="group" aria-label="Confirmar itens entendidos pela voz">
@@ -381,8 +569,7 @@ function etapaIngredientes(): string {
       ? "eles contam como marcados nos resultados, sem aparecer pré-selecionados aqui."
       : "eles não contam em nada até você ligar."}</p>
     <button class="botao" data-acao="basicos-alternar" aria-pressed="${perfil.basicosAtivos}">${perfil.basicosAtivos ? "Desligar básicos" : "Ligar básicos"}</button></div>` : ""}
-  ${fotoUrl ? `<div class="aviso foto-aviso"><img src="${fotoUrl}" alt="Foto enviada para conferência" />
-  <p>Confira a foto e marque abaixo os itens que você reconhece. Nada é aplicado sem sua confirmação.</p></div>` : ""}
+  ${painelFoto()}
   ${mensagem ? `<p class="aviso" role="status">${esc(mensagem)}</p>` : ""}
   <p class="ingredientes-nota">São ${INGREDIENTES.length} itens marcáveis, com cortes de carne e tipos de peixe separados. Só conta o que você marcar aqui — nada vem pré-selecionado. Não achou? Busca pelo nome ou fala os itens.</p>
   ${visiveis.length ? categorias.map((categoria) => {
@@ -475,13 +662,15 @@ function etapaDieta(): string {
 }
 
 /**
- * Foto ilustrativa da categoria da receita (frango, peixe, massa, doce...).
- * Cada receita mostra a imagem coerente com o prato; o selo e o texto
- * alternativo deixam claro que é foto ilustrativa, não do prato exato.
+ * Foto ilustrativa da receita: a própria do prato quando já existe, senão
+ * a da categoria coerente (frango, peixe, massa, doce...). O selo vem de
+ * imagemReceita e distingue os dois casos — "foto ilustrativa do prato"
+ * × "foto ilustrativa" — para nunca apresentar foto de categoria como se
+ * fosse do prato.
  */
 function arteReceita(r: Recipe): string {
   const imagem = imagemReceita(r);
-  return `<div class="receita-arte"><img src="${imagem.src}" alt="${esc(imagem.alt)}" loading="lazy" /><span class="receita-arte-selo">foto ilustrativa</span></div>`;
+  return `<div class="receita-arte"><img src="${imagem.src}" alt="${esc(imagem.alt)}" loading="lazy" /><span class="receita-arte-selo">${esc(imagem.selo)}</span></div>`;
 }
 
 function cartaoReceita(resultado: ReturnType<typeof combinarReceitas>[number]): string {
@@ -696,7 +885,7 @@ function telaFavoritas(): string {
       `<button class="botao card-vazio-botao" data-acao="aba" data-valor="receitas">Ver receitas</button>`)}
   <div class="painel historico">
   <h3>✓ Já fiz</h3>
-  ${feitas.length ? `<p class="nota">Seu histórico fica só neste navegador. Dá para abrir de novo ou excluir qualquer registro.</p>
+  ${feitas.length ? `<p class="nota">Seu histórico fica ${lerCodigoGuardado(localStorage) ? "neste navegador e na cópia de sincronização, quando você sincronizar" : "só neste navegador"}. Dá para abrir de novo ou excluir qualquer registro.</p>
   <ul class="historico-lista">${feitas.map(({ registro, receita }) => `<li>
     <button class="historico-receita" data-acao="receita" data-valor="${receita.id}">${esc(receita.titulo)}</button>
     <span class="historico-data">feita em ${dataCurta(registro.feitaEm)}</span>
@@ -779,13 +968,18 @@ function secaoPerfil(icone: (caminho: string) => string): string {
   const dataConsentimento = perfil
     ? new Date(perfil.consentimentoEm).toLocaleDateString("pt-BR")
     : "";
+  // Com a sincronização ativada, o texto deixa de prometer "servidor
+  // nenhum": o perfil só sai quando a pessoa sincroniza, com o código.
+  const sincronizacaoAtiva = Boolean(lerCodigoGuardado(localStorage));
   return `<div class="painel secao-mais perfil">
   <h3>${icone('<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5"/>')} Perfil e despensa (opcional)</h3>
   <p>Sem conta e sem cadastro. Se você quiser, o app guarda <strong>só neste navegador</strong>
   (no armazenamento local do aparelho): os itens que você costuma ter em casa, seus básicos de sempre, sua dieta,
   suas restrições e sua meta de proteína. Serve para aplicar tudo de uma vez quando você
-  tocar em <strong>“Usar minha despensa”</strong> — nunca pré-seleciona nada sozinho ao abrir,
-  e nada disso é enviado para servidor nenhum.</p>
+  tocar em <strong>“Usar minha despensa”</strong> — nunca pré-seleciona nada sozinho ao abrir.
+  ${sincronizacaoAtiva
+    ? "Como você ativou a sincronização abaixo, o perfil só sai daqui quando você tocar em “Sincronizar agora”, ligado ao seu código secreto, sem nome nem e-mail."
+    : "Nada disso é enviado para servidor nenhum; a sincronização opcional abaixo é a única exceção, e só se você ativar e pedir."}</p>
   <p>Isso é dado pessoal guardado com o seu <strong>consentimento</strong>, como pede a LGPD.
   Você pode ver, editar, exportar e excluir tudo aqui nesta seção, a qualquer hora,
   sem precisar pedir para ninguém.</p>
@@ -832,7 +1026,8 @@ function secaoPerfil(icone: (caminho: string) => string): string {
   : `<label class="consentimento">
       <input type="checkbox" id="perfil-consentimento" ${consentimentoMarcado ? "checked" : ""} />
       <span>Eu consinto em guardar minha despensa, meus básicos de sempre, dieta, restrições e meta de proteína
-      <strong>somente neste navegador</strong>, para aplicar quando eu pedir.
+      <strong>somente neste navegador</strong>${sincronizacaoAtiva ? " (e na cópia de sincronização, só quando eu sincronizar)" : ""},
+      para aplicar quando eu pedir.
       Sei que posso exportar e excluir quando quiser, aqui nesta seção.</span></label>
     <button class="botao laranja perfil-salvar" data-acao="perfil-salvar" ${consentimentoMarcado ? "" : "disabled"}>
       Consentir e salvar meu perfil</button>
@@ -882,12 +1077,180 @@ function secaoSemana(icone: (caminho: string) => string): string {
   </div>`;
 }
 
+/** Nome legível de cada coleção, para as mensagens de sincronização. */
+const NOME_COLECAO: Record<ColecaoSincronizavel, string> = {
+  favoritas: "favoritas",
+  lista: "lista de compras",
+  historico: "histórico",
+  semana: "cardápio da semana",
+  perfil: "perfil",
+  preferencias: "preferências",
+};
+
+/** Agrupa o código em blocos de 4 para ler, copiar e digitar sem erro. */
+const agruparCodigo = (codigo: string) => codigo.replace(/(.{4})(?=.)/g, "$1-");
+
+/**
+ * Relê do armazenamento as coleções que a sincronização aplicou, para a
+ * tela mostrar o que veio do outro aparelho sem precisar reabrir o app.
+ */
+function relerColecoesAplicadas(aplicadas: ColecaoSincronizavel[]): void {
+  for (const colecao of aplicadas) {
+    if (colecao === "favoritas") {
+      favoritas = new Set(ler<unknown[]>("dpf-favoritas", [])
+        .filter((id): id is string => typeof id === "string"));
+    } else if (colecao === "lista") {
+      listaCompras = migrarLista(ler<unknown>("dpf-lista", []));
+    } else if (colecao === "historico") {
+      historico = sanitizarHistorico(
+        ler<unknown>("dpf-historico", []),
+        new Set(RECEITAS.map((r) => r.id)),
+      );
+    } else if (colecao === "semana") {
+      semana = migrarSemana(ler<unknown>("dpf-semana", null), new Set(RECEITAS.map((r) => r.id)));
+      trocandoDia = null;
+    } else if (colecao === "perfil") {
+      perfil = sanitizarPerfil(ler<unknown>("dpf-perfil", null));
+      rascunhoPerfil = null;
+      consentimentoMarcado = false;
+    } else if (colecao === "preferencias") {
+      preferencias = sanitizarPreferencias(ler<unknown>("dpf-preferencias", null));
+      aplicarPreferencias();
+    }
+  }
+}
+
+/**
+ * Sincronização opcional por código secreto, sem cadastro: desligada por
+ * padrão e 100% local até a pessoa gerar (ou colar) um código e pedir
+ * para sincronizar. Código perdido = sem recuperação, dito sem suavizar.
+ */
+function secaoSincronizacao(icone: (caminho: string) => string): string {
+  const codigo = lerCodigoGuardado(localStorage);
+  const codigoAgrupado = codigo ? agruparCodigo(codigo) : "";
+  return `<div class="painel secao-mais sincronizacao">
+  <h3>${icone('<path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4"/>')} Sincronizar entre aparelhos (opcional, sem cadastro)</h3>
+  <p>Por padrão está <strong>desligada</strong>: nada sai deste aparelho e o app segue
+  <strong>100% local</strong>. Se você ativar, uma cópia das suas <strong>favoritas, lista de
+  compras, histórico, cardápio da semana, perfil</strong> (incluindo dieta e restrições, se
+  houver) <strong>e preferências</strong> fica no servidor, ligada só a um
+  <strong>código secreto</strong> — sem nome, sem e-mail, sem conta. As sessões de teste
+  nunca sincronizam. A sincronização só acontece quando você toca em
+  <strong>“Sincronizar agora”</strong>; sem servidor configurado ou sem conexão, ela avisa
+  e seus dados continuam neste aparelho, sem apagar nada.</p>
+  <p class="sinc-aviso"><strong>Código perdido = sem recuperação.</strong> Não existe
+  “esqueci minha senha”, porque não há cadastro para provar quem é você. Quem tiver o
+  código acessa os dados sincronizados: trate o código como senha e guarde em lugar
+  seguro (gerenciador de senhas, papel em casa).</p>
+  ${codigo ? `<p class="perfil-estado" role="status">✓ Sincronização ativada neste aparelho.
+    ${sincMostrarCodigo ? "Seu código secreto é:" : "O código fica guardado aqui; mostre só quando for ligar outro aparelho."}</p>
+  ${sincMostrarCodigo ? `<p class="sinc-codigo" aria-label="Seu código secreto de sincronização">${esc(codigoAgrupado)}</p>
+  <div class="lista-acoes sinc-acoes">
+    <button class="botao claro" data-acao="sinc-copiar">Copiar código</button>
+    <button class="botao claro" data-acao="sinc-esconder">Esconder código</button>
+  </div>` : ""}
+  <div class="lista-acoes sinc-acoes">
+    <button class="botao laranja" data-acao="sinc-agora" ${sincOcupado ? "disabled" : ""}>${sincOcupado ? "Sincronizando…" : "Sincronizar agora"}</button>
+    ${sincMostrarCodigo ? "" : `<button class="botao claro" data-acao="sinc-mostrar">Mostrar meu código</button>`}
+  </div>
+  ${sincConfirmarNovoCodigo ? `<div class="apagar-confirmacao" role="group" aria-label="Confirmar gerar um código novo">
+    <p><strong>Gerar um código novo?</strong> O código atual para de valer neste aparelho e a
+    cópia ligada a ele fica no servidor sem acesso por aqui. Os dados deste aparelho não mudam.</p>
+    <div class="lista-acoes">
+      <button class="botao laranja" data-acao="sinc-gerar">Sim, gerar código novo</button>
+      <button class="botao claro" data-acao="sinc-cancelar">Cancelar</button>
+    </div></div>`
+  : `<button class="mini-botao grande sinc-secundario" data-acao="sinc-gerar-pedir">Gerar um código novo</button>`}
+  ${sincConfirmarEsquecer ? `<div class="apagar-confirmacao" role="group" aria-label="Confirmar esquecer o código neste aparelho">
+    <p><strong>Esquecer o código neste aparelho?</strong> Os dados daqui ficam, e a cópia no
+    servidor continua existindo — para removê-la, apague do servidor antes de esquecer.</p>
+    <div class="lista-acoes">
+      <button class="botao laranja" data-acao="sinc-esquecer">Sim, esquecer aqui</button>
+      <button class="botao claro" data-acao="sinc-cancelar">Cancelar</button>
+    </div></div>`
+  : `<button class="mini-botao grande sinc-secundario" data-acao="sinc-esquecer-pedir">Esquecer neste aparelho</button>`}
+  ${sincConfirmarApagarServidor ? `<div class="apagar-confirmacao" role="group" aria-label="Confirmar apagar do servidor">
+    <p><strong>Apagar a cópia do servidor?</strong> Favoritas, lista, histórico, cardápio,
+    perfil e preferências ligados a este código são removidos de lá. Os dados deste
+    aparelho ficam. Se sincronizar de novo depois, uma cópia nova volta para o servidor.</p>
+    <div class="lista-acoes">
+      <button class="botao laranja" data-acao="sinc-apagar-servidor" ${sincOcupado ? "disabled" : ""}>${sincOcupado ? "Apagando…" : "Sim, apagar do servidor"}</button>
+      <button class="botao claro" data-acao="sinc-cancelar">Cancelar</button>
+    </div></div>`
+  : `<button class="botao claro sinc-apagar" data-acao="sinc-apagar-pedir">Apagar do servidor</button>`}`
+  : `<div class="lista-acoes sinc-acoes">
+    <button class="botao laranja" data-acao="sinc-gerar">Gerar meu código</button>
+  </div>
+  <p class="nota">Gerando aqui, você recebe o código para guardar e usar nos outros aparelhos.
+  Depois, toque em “Sincronizar agora” para enviar a primeira cópia.</p>`}
+  <div class="grupo sinc-colar">
+    <label class="campo"><span>Já tenho um código de outro aparelho</span>
+    <input id="sinc-codigo-colado" type="text" inputmode="text" autocomplete="off"
+      autocapitalize="characters" spellcheck="false"
+      placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" aria-label="Colar código secreto de outro aparelho" /></label>
+    <button class="botao claro" data-acao="sinc-colar">Usar este código</button>
+    <p class="nota">Colar o código só guarda ele aqui: nada é baixado nem enviado até você
+    tocar em “Sincronizar agora”. Na mesclagem, por coleção, vence a alteração mais recente.</p>
+  </div>
+  ${sincMensagem ? `<p class="aviso" role="status">${esc(sincMensagem)}</p>` : ""}
+  </div>`;
+}
+
+/**
+ * Sincroniza agora e traduz o resultado em mensagem honesta: sucesso com
+ * o que foi atualizado aqui, ou somente-local sem tratar como erro grave
+ * (servidor desligado/sem conexão não apaga nada).
+ */
+async function sincronizarPelaTela(): Promise<void> {
+  const codigo = lerCodigoGuardado(localStorage);
+  if (!codigo || sincOcupado) return;
+  sincOcupado = true;
+  sincMensagem = "";
+  renderizar();
+  const resultado = await sincronizarAgora(localStorage, codigo);
+  sincOcupado = false;
+  if (resultado.aplicadas.length) relerColecoesAplicadas(resultado.aplicadas);
+  const atualizadas = resultado.aplicadas.map((colecao) => NOME_COLECAO[colecao]).join(", ");
+  if (resultado.estado === "sincronizado") {
+    const hora = new Date(resultado.sincronizadoEm).toLocaleTimeString("pt-BR", {
+      hour: "2-digit", minute: "2-digit",
+    });
+    sincMensagem = resultado.aplicadas.length
+      ? `Sincronizado às ${hora}. Atualizado neste aparelho: ${atualizadas}.`
+      : `Sincronizado às ${hora}. Já estava tudo igual nos aparelhos.`;
+  } else if (resultado.motivo === "pacote-grande-demais") {
+    sincMensagem = "Seus dados ficaram grandes demais para sincronizar de uma vez. Nada foi enviado nem apagado; eles continuam neste aparelho.";
+  } else if (resultado.motivo === "codigo-invalido") {
+    sincMensagem = "O código guardado não confere. Cola o código de novo ou gera um novo — nada foi enviado.";
+  } else {
+    sincMensagem = `Sem conexão com o servidor de sincronização (ele pode estar desligado ou você pode estar sem rede). Seus dados continuam neste aparelho, 100% locais — tenta de novo depois.${resultado.aplicadas.length ? ` O que já tinha baixado foi aplicado aqui: ${atualizadas}.` : ""}`;
+  }
+  renderizar();
+}
+
+/** Apaga a cópia do servidor, com o retorno honesto de cada caso. */
+async function apagarServidorPelaTela(): Promise<void> {
+  const codigo = lerCodigoGuardado(localStorage);
+  if (!codigo || sincOcupado) return;
+  sincOcupado = true;
+  sincMensagem = "";
+  renderizar();
+  const resultado = await apagarNoServidor(codigo);
+  sincOcupado = false;
+  sincConfirmarApagarServidor = false;
+  sincMensagem = resultado.estado === "apagado"
+    ? "Cópia apagada do servidor. Os dados deste aparelho ficaram; se sincronizar de novo, uma cópia nova é enviada."
+    : "Não consegui falar com o servidor de sincronização (ele pode estar desligado ou você pode estar sem rede). Nada foi apagado de lá nem daqui — tenta de novo depois.";
+  renderizar();
+}
+
 function telaMais(): string {
   // Ordem e textos dos prints: Sobre e licenças primeiro, depois o resto.
   const icone = (caminho: string) =>
     `<svg class="secao-icone" viewBox="0 0 24 24" aria-hidden="true">${caminho}</svg>`;
+  const sincronizacaoAtiva = Boolean(lerCodigoGuardado(localStorage));
   return `<section class="resultados">
-  ${paginaCabeca("Mais", "Sobre e licenças, seu perfil opcional, acessibilidade, cardápio da semana e teste com pessoas de verdade.")}
+  ${paginaCabeca("Mais", "Sobre e licenças, seu perfil opcional, sincronização sem cadastro, acessibilidade, cardápio da semana e teste com pessoas de verdade.")}
   <div class="painel secao-mais sobre">
   <h3>${icone('<circle cx="12" cy="12" r="9"/><path d="M15.5 9.5A4.2 4.2 0 1 0 15.5 14.5"/>')} Sobre e licenças</h3>
   <p class="sobre-autoria"><strong>© 2026 Larissa Carvalho. Dá pra Fazer.</strong></p>
@@ -895,6 +1258,7 @@ function telaMais(): string {
   <p><strong>Código:</strong> licença MIT. <strong>Textos, receitas e documentação originais:</strong> CC BY 4.0, com atribuição à autora.</p>
   <p>Fotos, bibliotecas e outros materiais de terceiros não são declarados como dela: eles mantêm os créditos, avisos e licenças próprios, separados das licenças acima.</p></div>
   ${secaoPerfil(icone)}
+  ${secaoSincronizacao(icone)}
   ${secaoFeedback()}
   <div class="painel secao-mais"><h3>${icone('<circle cx="12" cy="5" r="2"/><path d="M4 10h16M12 10v5M12 15l-3 6M12 15l3 6"/>')} Acessibilidade</h3>
   <p>Fonte grande e alto contraste ficam salvos neste navegador e voltam sozinhos quando você abrir o app de novo. Animações respeitam a preferência de movimento reduzido do aparelho.</p>
@@ -935,7 +1299,9 @@ function telaMais(): string {
   ${validacaoMensagem ? `<p class="aviso" role="status">${esc(validacaoMensagem)}</p>` : ""}</div>
   <div class="painel secao-mais"><h3>${icone('<path d="M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3Z"/><path d="m9 12 2 2 4-4.5"/>')} Privacidade</h3>
   <p>Sem cadastro e sem conta: favoritos, histórico do que você já fez, lista, cardápio, preferências, testes e — só com o seu
-  consentimento — o perfil ficam só neste navegador.
+  consentimento — o perfil ${sincronizacaoAtiva
+    ? "ficam neste navegador e, porque você ativou a sincronização, uma cópia de favoritas, lista, histórico, cardápio, perfil e preferências fica no servidor ligada só ao seu código secreto, sem nome nem e-mail. Testes nunca saem daqui. Dá para apagar a cópia do servidor na seção de sincronização, acima."
+    : "ficam só neste navegador. A sincronização opcional acima é a única exceção, e só se você ativar com um código secreto e pedir para sincronizar."}
   Para saber se o app está ajudando, medimos apenas contagens de uso — visitas, quantos
   ingredientes foram marcados (nunca quais), chegada aos resultados, abertura de receita,
   favoritar, pôr na lista e feedback — sem nome, e-mail ou texto livre.
@@ -946,7 +1312,10 @@ function telaMais(): string {
   </div>
   ${confirmarApagar ? `<div class="apagar-confirmacao" role="group" aria-label="Confirmar apagar dados">
     <p><strong>Apagar tudo deste navegador?</strong> Favoritas, histórico, lista, cardápio, perfil,
-    preferências de acessibilidade e sessões de teste. Não dá para desfazer.</p>
+    preferências de acessibilidade e sessões de teste. Não dá para desfazer.
+    ${sincronizacaoAtiva
+      ? "O código de sincronização também é esquecido aqui; a cópia no servidor continua existindo — se quiser removê-la, cancela e apaga do servidor na seção de sincronização antes."
+      : ""}</p>
     <div class="lista-acoes">
       <button class="botao laranja" data-acao="apagar-dados">Sim, apagar tudo</button>
       <button class="botao claro" data-acao="apagar-cancelar">Cancelar</button>
@@ -990,8 +1359,33 @@ function renderizar(): void {
   });
   document.querySelector<HTMLInputElement>("#foto")?.addEventListener("change", (evento) => {
     const arquivo = (evento.target as HTMLInputElement).files?.[0];
-    if (arquivo) { fotoUrl = URL.createObjectURL(arquivo); mensagem = "Foto carregada para conferência manual."; renderizar(); }
+    if (!arquivo) return;
+    // Escolher a foto não envia nada: primeiro o aviso de privacidade e
+    // o consentimento explícito; só depois o reconhecimento.
+    limparFoto();
+    fotoArquivo = arquivo;
+    fotoUrl = URL.createObjectURL(arquivo);
+    fotoEstado = "consentimento";
+    mensagem = "";
+    renderizar();
   });
+  document.querySelector<HTMLInputElement>("#foto-consentimento")?.addEventListener("change", (evento) => {
+    fotoConsentimento = (evento.target as HTMLInputElement).checked;
+    renderizar();
+  });
+  // Caixas da confirmação: atualiza o conjunto e o contador do botão sem
+  // redesenhar a tela (para não perder a posição nem o foco).
+  document.querySelectorAll<HTMLInputElement>("[data-foto-item]").forEach((caixa) =>
+    caixa.addEventListener("change", () => {
+      const id = caixa.dataset.fotoItem!;
+      if (caixa.checked) fotoConfirmados.add(id);
+      else fotoConfirmados.delete(id);
+      const botao = document.querySelector<HTMLButtonElement>("#foto-confirmar");
+      if (botao) {
+        botao.textContent = `Marcar itens confirmados (${fotoConfirmados.size})`;
+        botao.disabled = fotoConfirmados.size === 0;
+      }
+    }));
   document.querySelectorAll<HTMLInputElement>("[data-quantidade]").forEach((campo) =>
     campo.addEventListener("change", () => {
       const item = selecionados.get(campo.dataset.quantidade!);
@@ -1228,6 +1622,83 @@ app.addEventListener("click", (evento) => {
     vozItens = null;
   }
   if (acao === "voz-cancelar") { vozItens = null; vozMensagem = "Nada foi marcado. Você pode falar de novo ou usar a busca."; }
+  // Foto da geladeira: consentir, enviar, confirmar item a item ou cair
+  // na conferência manual. Nada entra na seleção sem confirmação.
+  if (acao === "foto-manual") {
+    fotoEstado = "manual";
+    fotoMensagem = "Foto não enviada. Confira a foto e marque abaixo os itens que você reconhece. Nada é aplicado sem sua confirmação.";
+  }
+  if (acao === "foto-enviar") { void enviarFoto(); return; }
+  if (acao === "foto-cancelar-envio") fotoCancelamento?.abort();
+  if (acao === "foto-confirmar" && fotoItens) {
+    const confirmados = fotoItens.filter(
+      (item) => !item.jaMarcado && fotoConfirmados.has(item.id),
+    );
+    confirmados.forEach((item) => selecionados.set(item.id, { ingredienteId: item.id }));
+    mensagem = confirmados.length
+      ? `${confirmados.length} ${confirmados.length === 1 ? "item marcado" : "itens marcados"} depois da sua confirmação: ${confirmados.map((item) => item.nome).join(", ")}.`
+      : "Nenhum item confirmado, nada foi marcado.";
+    limparFoto();
+  }
+  if (acao === "foto-descartar") {
+    limparFoto();
+    mensagem = "Nada foi marcado a partir da foto. Você pode marcar na mão ou tentar outra foto.";
+  }
+  if (acao === "foto-fechar") limparFoto();
+  // Sincronização por código secreto: gerar, colar, mostrar, sincronizar,
+  // esquecer neste aparelho e apagar do servidor (confirmações em 2 etapas).
+  if (acao === "sinc-gerar") {
+    const codigo = gerarCodigoSecreto();
+    if (guardarCodigo(localStorage, codigo)) {
+      sincMostrarCodigo = true;
+      sincConfirmarNovoCodigo = false;
+      sincMensagem = "Código gerado e guardado neste aparelho. Guarda ele em lugar seguro agora — código perdido = sem recuperação. Depois, toca em “Sincronizar agora” para enviar a primeira cópia.";
+    } else {
+      sincMensagem = "Não consegui gerar o código neste navegador. Nada mudou: o app continua 100% local.";
+    }
+  }
+  if (acao === "sinc-gerar-pedir") sincConfirmarNovoCodigo = true;
+  if (acao === "sinc-mostrar") sincMostrarCodigo = true;
+  if (acao === "sinc-esconder") sincMostrarCodigo = false;
+  if (acao === "sinc-copiar") {
+    const codigo = lerCodigoGuardado(localStorage);
+    if (codigo) {
+      void copiarTexto(agruparCodigo(codigo)).then((copiou) => {
+        sincMensagem = copiou
+          ? "Código copiado. Cola num lugar seguro — quem tiver o código acessa os dados sincronizados."
+          : "Não consegui copiar neste navegador. Anota o código da tela em lugar seguro.";
+        renderizar();
+      });
+      return;
+    }
+  }
+  if (acao === "sinc-colar") {
+    const colado = document.querySelector<HTMLInputElement>("#sinc-codigo-colado")?.value ?? "";
+    if (guardarCodigo(localStorage, colado)) {
+      sincMostrarCodigo = false;
+      sincConfirmarNovoCodigo = false;
+      sincConfirmarApagarServidor = false;
+      sincConfirmarEsquecer = false;
+      sincMensagem = "Código guardado neste aparelho. Nada foi baixado ainda: toca em “Sincronizar agora” para mesclar com o outro aparelho.";
+    } else {
+      sincMensagem = "Esse código não confere — confere os caracteres e tenta de novo. Nada foi guardado nem enviado.";
+    }
+  }
+  if (acao === "sinc-agora") { void sincronizarPelaTela(); return; }
+  if (acao === "sinc-esquecer-pedir") sincConfirmarEsquecer = true;
+  if (acao === "sinc-esquecer") {
+    esquecerCodigo(localStorage);
+    sincMostrarCodigo = false;
+    sincConfirmarEsquecer = false;
+    sincMensagem = "Código esquecido neste aparelho. Seus dados daqui ficaram, e a cópia no servidor continua existindo para quem tiver o código.";
+  }
+  if (acao === "sinc-apagar-pedir") sincConfirmarApagarServidor = true;
+  if (acao === "sinc-apagar-servidor") { void apagarServidorPelaTela(); return; }
+  if (acao === "sinc-cancelar") {
+    sincConfirmarNovoCodigo = false;
+    sincConfirmarApagarServidor = false;
+    sincConfirmarEsquecer = false;
+  }
   // Perfil e despensa: só salvam com consentimento; só aplicam a pedido.
   if (acao === "perfil-despensa") {
     const rascunho = rascunhoAtual();
@@ -1272,15 +1743,22 @@ app.addEventListener("click", (evento) => {
         ...(rascunho.meta ? { metaProteinaGramas: rascunho.meta } : {}),
       };
       salvar("dpf-perfil", perfil);
-      perfilMensagem = "Perfil salvo só neste navegador. Ele só entra na busca quando você tocar em “Usar minha despensa”.";
+      perfilMensagem = lerCodigoGuardado(localStorage)
+        ? "Perfil salvo neste navegador. Ele só entra na busca quando você tocar em “Usar minha despensa”, e só vai para outro aparelho quando você sincronizar."
+        : "Perfil salvo só neste navegador. Ele só entra na busca quando você tocar em “Usar minha despensa”.";
     }
   }
   if (acao === "perfil-excluir") {
     localStorage.removeItem("dpf-perfil");
+    // Carimbo da exclusão: na próxima sincronização ela vale também nos
+    // outros aparelhos, em vez de o perfil voltar de lá.
+    marcarAlteracao(localStorage, "perfil");
     perfil = undefined;
     rascunhoPerfil = null;
     consentimentoMarcado = false;
-    perfilMensagem = "Perfil excluído deste navegador. Nada ficou guardado.";
+    perfilMensagem = lerCodigoGuardado(localStorage)
+      ? "Perfil excluído deste navegador. Na próxima sincronização, a exclusão vale nos outros aparelhos também."
+      : "Perfil excluído deste navegador. Nada ficou guardado.";
   }
   if (acao === "usar-despensa" && perfil) {
     selecionados.clear();
@@ -1412,6 +1890,15 @@ app.addEventListener("click", (evento) => {
     pararMaosLivres();
     ["dpf-favoritas", "dpf-historico", "dpf-lista", "dpf-validacoes", "dpf-semana", "dpf-perfil", "dpf-preferencias"]
       .forEach((chave) => localStorage.removeItem(chave));
+    // Apagar tudo daqui também esquece o código e os carimbos, para a
+    // sincronização não trazer os dados de volta neste aparelho. A cópia
+    // no servidor continua (o aviso de confirmação diz isso antes).
+    esquecerCodigo(localStorage);
+    sincMostrarCodigo = false;
+    sincConfirmarNovoCodigo = false;
+    sincConfirmarApagarServidor = false;
+    sincConfirmarEsquecer = false;
+    sincMensagem = "";
     favoritas.clear();
     historico = [];
     listaCompras = [];

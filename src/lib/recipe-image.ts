@@ -1,10 +1,13 @@
 /**
- * Imagem ilustrativa de cada receita, por categoria coerente.
+ * Imagem ilustrativa de cada receita: foto própria do prato quando existe,
+ * foto da categoria coerente enquanto a própria não foi gerada.
  *
- * As fotos são editoriais geradas para o projeto e representam a categoria
- * do prato (frango, peixe, massa italiana, doce...), não o prato exato.
- * Por isso o texto alternativo diz "Foto ilustrativa de ..." e o selo na
- * interface diz "foto ilustrativa".
+ * As fotos são editoriais geradas para o projeto. A foto própria
+ * (assets/pratos/<id>.webp) retrata o prato da receita; a de categoria
+ * (assets/receitas/<categoria>.webp) retrata só a categoria (frango, peixe,
+ * massa italiana, doce...). Por isso o selo e o alt distinguem os dois
+ * casos: "foto ilustrativa do prato" × "foto ilustrativa" — nunca apresentar
+ * foto de categoria como se fosse do prato.
  */
 import type { Recipe } from "../types.js";
 
@@ -96,12 +99,153 @@ export function categoriaImagemReceita(r: Recipe): RecipeImageCategory {
   return "salada-vegetariano";
 }
 
-/** Caminho e texto alternativo da imagem ilustrativa da receita. */
-export function imagemReceita(r: Recipe): { src: string; alt: string; categoria: RecipeImageCategory } {
+/**
+ * Receitas que já têm foto própria do prato em assets/pratos/<id>.webp
+ * (versionada também como .webp.b64; o build restaura o WebP em dist/).
+ * Geradas em lotes por culinária — ao gerar um lote novo, salvar os arquivos
+ * e acrescentar os ids aqui. tests/foto-prato.test.ts confere arquivo × id
+ * nos dois sentidos e lista as receitas ainda sem foto própria.
+ */
+export const FOTOS_PRATO: ReadonlySet<string> = new Set([
+  "arroz-chaufa-de-frango",
+  "arroz-chop-suey-de-legumes",
+  "arroz-com-ovo-e-tomate",
+  "arroz-coreano-com-atum-e-ovo",
+  "arroz-de-carreteiro",
+  "arroz-de-cuxa-com-camarao",
+  "arroz-de-forno-de-sobras-adaptado",
+  "arroz-de-polvo-adaptado-com-camarao",
+  "arroz-espanhol-de-legumes",
+  "arroz-frito-japones-com-ovo",
+  "arroz-frito-tailandes-com-abacaxi",
+  "arroz-integral-de-legumes-com-ovo",
+  "bacalhau-a-bras-adaptado",
+  "baiao-de-dois-rapido",
+  "barreado-rapido-de-panela",
+  "bibimbap-rapido-de-carne-moida",
+  "bolinho-rapido-de-arroz-com-queijo",
+  "bolo-de-caneca-de-chocolate",
+  "brigadeiro-de-colher",
+  "caldeirada-de-tambaqui",
+  "camarao-ao-alho-espanhol",
+  "camarao-no-bafo",
+  "carbonara-adaptada-sem-creme",
+  "carne-moida-com-batata",
+  "causa-adaptada-de-atum",
+  "ceviche-de-peixe-com-limao",
+  "chambari-rapido",
+  "chili-rapido-de-feijao-e-carne",
+  "curry-verde-rapido-de-camarao",
+  "cuscuz-com-ovo",
+  "doce-de-banana-com-canela",
+  "escondidinho-rapido-de-carne-moida",
+  "esfiha-aberta-rapida-de-carne",
+  "espaguete-alho-e-oleo",
+  "feijoada-rapida-de-frigideira",
+  "frango-a-portuguesa-de-frigideira",
+  "frango-ao-curry-rapido",
+  "frango-ao-molho-de-mostarda-adaptado",
+  "frango-com-arroz-de-lentilha",
+  "frango-com-quiabo",
+  "frango-coreano-apimentado",
+  "frango-fitness-com-batata-doce",
+  "frango-refogado-com-tomate",
+  "frango-xadrez-rapido",
+  "galinhada-brasiliense",
+  "galinhada-com-pequi",
+  "ginga-com-tapioca",
+  "grao-de-bico-ao-curry",
+  "guacamole-com-torradas",
+  "homus-de-grao-de-bico",
+  "iogurte-com-frutas-e-castanha",
+  "lentilha-temperada-com-arroz",
+  "lomo-saltado-rapido",
+  "macarrao-a-bolonhesa-rapida",
+  "macarrao-ao-molho-de-tomate-e-manjericao",
+  "macarrao-chines-de-carne-e-couve",
+  "macarrao-com-abobrinha-e-limao",
+  "macarrao-com-atum-e-limao",
+  "macarrao-cremoso-de-cogumelos",
+  "macaxeira-com-carne-de-sol",
+  "maria-isabel-piauiense",
+  "mingau-de-aveia-com-banana",
+  "missoshiro-adaptado-de-legumes",
+  "moqueca-baiana-de-peixe",
+  "moqueca-capixaba",
+  "moqueca-sergipana-de-camarao",
+  "mousse-rapida-de-maracuja-adaptada",
+  "omelete-chines-de-cebolinha",
+  "omelete-de-queijo-e-tomate",
+  "omelete-francesa-de-ervas",
+  "omelete-proteica-de-atum",
+  "ovos-ao-curry-com-tomate",
+  "pacoca-de-carne-seca-com-banana",
+  "pacu-assado-na-brasa-de-frigideira",
+  "pad-thai-adaptado-de-frango",
+  "paella-rapida-de-frango",
+  "panqueca-coreana-de-legumes",
+  "panqueca-de-banana-e-aveia",
+  "pao-com-ovo-mexido",
+  "pato-no-tucupi-adaptado-com-frango",
+  "peixe-fitness-com-cuscuz-e-legumes",
+  "peixe-grelhado-com-legumes",
+  "penne-com-frango-e-tomate",
+  "pipoca-temperada-de-paprica",
+  "pirao-de-peixe-catarinense",
+  "puttanesca-de-sardinha",
+  "quesadilla-de-frango",
+  "ratatouille-rapido-de-frigideira",
+  "rubacao-paraibano",
+  "salada-de-atum-com-grao-de-bico",
+  "salada-de-pepino-e-amendoim",
+  "salada-proteica-de-frango-e-grao-de-bico",
+  "salmao-de-frigideira-com-shoyu-e-limao",
+  "sanduiche-de-sardinha-com-tomate",
+  "soba-de-campo-grande",
+  "sopa-cremosa-de-batata-e-alho",
+  "sopa-portuguesa-de-legumes",
+  "sopa-rapida-de-legumes-e-frango",
+  "sururu-no-leite-de-coco",
+  "tabule-de-cuscuz",
+  "tacaca-rapido",
+  "tacos-rapidos-de-carne-moida",
+  "tambaqui-assado-com-vinagrete",
+  "tapioca-de-queijo-coalho",
+  "tortilla-espanhola-de-batata",
+  "virado-paulista-rapido",
+  "vitamina-de-banana-com-aveia",
+  "wrap-de-frango-com-alface",
+  "yakisoba-de-frango",
+]);
+
+/**
+ * Caminho, texto alternativo e selo da imagem ilustrativa da receita.
+ * Com foto própria: assets/pratos/<id>.webp, selo "foto ilustrativa do
+ * prato" e alt com o título da receita. Sem foto própria ainda: fallback
+ * para a foto da categoria, selo "foto ilustrativa" e alt da categoria.
+ */
+export function imagemReceita(r: Recipe): {
+  src: string;
+  alt: string;
+  categoria: RecipeImageCategory;
+  selo: string;
+  propria: boolean;
+} {
   const categoria = categoriaImagemReceita(r);
+  if (FOTOS_PRATO.has(r.id)) {
+    return {
+      src: `./assets/pratos/${r.id}.webp`,
+      alt: `Foto ilustrativa de ${r.titulo.toLowerCase()}`,
+      categoria,
+      selo: "foto ilustrativa do prato",
+      propria: true,
+    };
+  }
   return {
     src: `./assets/receitas/${categoria}.webp`,
     alt: `Foto ilustrativa de ${DESCRICAO[categoria]}`,
     categoria,
+    selo: "foto ilustrativa",
+    propria: false,
   };
 }

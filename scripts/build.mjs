@@ -34,4 +34,21 @@ for (const arquivo of await readdir("assets/receitas")) {
     await cp(`assets/receitas/${arquivo}`, `dist/assets/receitas/${arquivo}`);
   }
 }
+// Fotos próprias por prato (assets/pratos/<id-da-receita>.webp), mesmo
+// esquema das de categoria: versionadas em base64 (.webp.b64) e restauradas
+// em dist/assets/pratos/. Geradas em lotes por culinária; receita sem foto
+// própria usa a foto da categoria (fallback em src/lib/recipe-image.ts).
+await mkdir("dist/assets/pratos", { recursive: true });
+for (const arquivo of await readdir("assets/pratos").catch(() => [])) {
+  if (arquivo.endsWith(".webp.b64")) {
+    const base64 = await readFile(`assets/pratos/${arquivo}`, "utf8");
+    const destino = arquivo.replace(/\.b64$/, "");
+    await writeFile(
+      `dist/assets/pratos/${destino}`,
+      Buffer.from(base64.replace(/\s/g, ""), "base64"),
+    );
+  } else if (arquivo.endsWith(".webp")) {
+    await cp(`assets/pratos/${arquivo}`, `dist/assets/pratos/${arquivo}`);
+  }
+}
 console.log("Build pronto em dist/");

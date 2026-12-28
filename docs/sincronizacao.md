@@ -1,0 +1,170 @@
+# Sincronização por código secreto (sem cadastro)
+
+Estado: código pronto, **desligado**. Enquanto as variáveis de ambiente
+não existirem na Vercel, a função responde 503 e o app segue 100%
+local, exatamente como hoje. Nada sai do aparelho sem a pessoa gerar
+(ou digitar) um código e pedir para sincronizar, então o selo "sem
+cadastro" continua verdade: não há nome, e-mail nem conta.
+
+## Como funciona
+
+1. No aparelho, a pessoa gera um código secreto
+   (`XXXX-XXXX-XXXX-XXXX-XXXX`, 19 símbolos sorteados de um alfabeto
+   de 32 sem letras que confundem = 95 bits de entropia, mais 1
+   símbolo de conferência que pega erro de digitação).
+2. O app envia o código no corpo de um POST para `/api/sincronizar`
+   (nunca na URL, que aparece em histórico e logs). A função guarda
+   no banco **só o hash SHA-256 do código** — o código puro não é
+   gravado em lugar nenhum no servidor.
+3. As coleções sincronizadas são as que já vivem no `localStorage`:
+   `favoritas` (`dpf-favoritas`), `lista` (`dpf-lista`), `historico`
+   (`dpf-historico`), `semana` (`dpf-semana`), `perfil` (`dpf-perfil`,
+   só se existir com consentimento) e `preferencias`
+   (`dpf-preferencias`). As sessões de teste (`dpf-validacoes`) ficam
+   de fora de propósito: são texto livre de validação, não dado da
+   pessoa para levar entre aparelhos.
+4. Conflito: **última escrita vence, por coleção**. Cada coleção tem
+   um carimbo de quando mudou; na mesclagem vence a versão de carimbo
+   mais novo, inteira, sem misturar itens. Empate mantém a local. O
+   limite conhecido: editar a mesma coleção em dois aparelhos antes
+   de sincronizar faz a edição mais antiga ser substituída.
+5. Apagar é de verdade: a ação `apagar` remove todas as linhas
+   daquele código no banco.
+
+> **Aviso que a tela precisa mostrar, sem suavizar: código perdido =
+> sem recuperação.** Não existe "esqueci minha senha", porque não
+> existe cadastro para provar quem é a pessoa. Quem tiver o código
+> acessa os dados sincronizados; o código deve ser tratado como senha
+> e guardado em lugar seguro (gerenciador de senhas, papel em casa).
+
+## Escolha do banco: Supabase (não TiDB)
+
+| Critério | Supabase | TiDB Cloud |
+|---|---|---|
+| Falar com a função serverless | API REST (PostgREST) com `fetch` puro: **nenhuma dependência nova** no projeto | Protocolo MySQL pede driver (`mysql2`) ou o driver serverless deles: dependência nova para instalar, atualizar e auditar |
+| Chave só do servidor | `service_role` ignora RLS; com RLS ligado e nenhuma política, a chave pública não lê nem grava nada | Usuário/senha de banco na função; controle de acesso é o da conexão |
+| Plano gratuito | Suficiente para uma tabela pequena (limite conhecido: projeto gratuito pausa após cerca de 1 semana sem uso e precisa ser reativado no painel) | Serverless gratuito generoso e sem pausa, mas a integração pesa mais aqui |
+| Schema | Uma tabela com `jsonb`, criada colando o SQL abaixo | Equivalente em MySQL, também simples |
+
+O fator decisivo é a integração com a função na Vercel: com o
+Supabase, `api/sincronizar.ts` usa só `fetch` e as variáveis de
+ambiente — nada para instalar e nenhuma chave no navegador. O preço
+é a pausa do projeto gratuito sem uso; se isso incomodar, a troca
+para TiDB depois mexe só em `api/sincronizar.ts`, porque o cliente
+(`src/lib/sincronizacao.ts`) não conhece o banco.
+
+## O que a Larissa precisa criar (uma vez)
+
+### 1. Tabela no Supabase
+
+Criar um projeto no Supabase (ou reaproveitar um existente), abrir
+**SQL Editor** e colar:
+
+```sql
+create table public.sincronizacao_colecoes (
+  codigo_hash text not null
+    check (codigo_hash ~ '^[0-9a-f]{64}$'),
+  colecao text not null
+    check (colecao in (
+      'favoritas', 'lista', 'historico',
+      'semana', 'perfil', 'preferencias'
+    )),
+  dados jsonb not null
+    check (pg_column_size(dados) <= 32768),
+  atualizado_em timestamptz not null,
+  criado_em timestamptz not null default now(),
+  primary key (codigo_hash, colecao)
+);
+
+-- RLS ligado e NENHUMA política: a chave pública (anon) e usuários
+-- autenticados não leem nem gravam nada. Só a chave de serviço,
+-- que vive apenas na função da Vercel, acessa a tabela.
+alter table public.sincronizacao_colecoes enable row level security;
+revoke all on table public.sincronizacao_colecoes from anon, authenticated;
+```
+
+Não criar política nenhuma depois: é a ausência de políticas que
+fecha a porta para a chave pública.
+
+### 2. Variáveis de ambiente na Vercel
+
+No projeto da Vercel, em **Settings → Environment Variables**
+(Production e Preview), criar exatamente estas duas — nomes aqui,
+valores só lá, nunca no repositório nem no chat:
+
+| Variável | De onde vem |
+|---|---|
+| `SUPABASE_URL` | Supabase → Settings → API → Project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Settings → API → `service_role` secret |
+
+A `service_role` ignora o RLS: ela é a chave-mestra da tabela. Por
+isso ela só pode existir como variável de ambiente da função —
+jamais em código do navegador, em arquivo do repositório ou em
+mensagem. Depois de salvar as variáveis, fazer um novo deploy para a
+função enxergá-las. Sem elas, tudo continua somente-local.
+
+## Limites e proteções já no código
+
+- Pacote máximo de 64 KB no cliente; corpo máximo de 96 KB e 32 KB
+  por coleção no servidor (e no `check` da tabela).
+- No máximo 60 requisições por 10 minutos por endereço e por código
+  (contadores em memória de cada instância da função: freiam abuso e
+  tentativa de adivinhar código, sem prometer limite global exato;
+  com 95 bits, adivinhar o código é inviável de qualquer forma).
+- Servidor recusa coleção desconhecida, carimbo inválido ou muito no
+  futuro e qualquer campo com cara de dado pessoal (`nome`, `email`,
+  `cpf`, `telefone` etc.). O cliente já monta o pacote por lista de
+  permissão campo a campo, então dado pessoal nem sai do aparelho.
+- Nenhum log de conteúdo: a função não registra código, hash nem
+  dados, nem em caso de erro. Respostas com `cache-control: no-store`.
+- Aparelho novo e vazio não apaga o servidor: coleção vazia sem
+  carimbo de alteração fica fora do pacote.
+
+## Como ligar na interface (coordenador)
+
+A integração na tela não foi feita nesta frente (sem tocar em
+`src/main.ts` nem `src/styles.css`). As funções prontas estão em
+`src/lib/sincronizacao.ts`; o desenho sugerido, na aba **Mais**:
+
+1. Seção "Sincronizar entre aparelhos (opcional, sem cadastro)",
+   desligada por padrão, explicando em linguagem simples o que sai
+   do aparelho (favoritas, lista, histórico, semana, perfil e
+   preferências — incluindo dieta/restrições do perfil, se houver)
+   e o aviso de código perdido sem recuperação.
+2. Botões: "Gerar meu código" (`gerarCodigoSecreto()` +
+   `guardarCodigo(localStorage, codigo)`, mostrando o código uma vez
+   para a pessoa guardar, com copiar), "Já tenho um código" (campo +
+   `guardarCodigo`, recusando código que não confere) e, com código
+   guardado (`lerCodigoGuardado(localStorage)`), "Sincronizar agora"
+   (`sincronizarAgora(localStorage, codigo)`), "Esquecer neste
+   aparelho" (`esquecerCodigo(localStorage)`) e "Apagar do servidor"
+   (`apagarNoServidor(codigo)`, com confirmação em duas etapas como
+   o apagar dados atual).
+3. Depois de `sincronizarAgora` com `estado: "sincronizado"` e
+   `aplicadas` não vazio, reler as coleções do `localStorage` para as
+   variáveis de estado da tela (favoritas, lista, histórico, semana,
+   perfil, preferências) e redesenhar. Com
+   `estado: "somente-local"`, mostrar mensagem honesta ("sem
+   conexão com o servidor de sincronização; seus dados continuam
+   neste aparelho") sem tratar como erro grave.
+4. **Carimbos:** junto de cada `salvar("dpf-...")` das coleções
+   sincronizáveis em `src/main.ts`, chamar
+   `marcarAlteracao(localStorage, "<colecao>")`. Sem isso, uma edição
+   local pode perder a mesclagem para uma versão mais antiga do
+   servidor. Vale também para a remoção do perfil
+   (`localStorage.removeItem("dpf-perfil")` → carimbo de `perfil`,
+   para a exclusão se propagar).
+5. Texto do selo: "sem cadastro" continua. Onde hoje se diz "sem
+   conta e sem servidor", ajustar para a verdade nova quando a pessoa
+   ativar: por padrão tudo fica neste aparelho; com o código, uma
+   cópia das coleções fica no servidor, sem nome nem e-mail.
+
+## Arquivos desta frente
+
+- `src/lib/sincronizacao.ts` — código secreto, pacote, mesclagem,
+  cliente da função e degradação para somente-local.
+- `api/sincronizar.ts` — função serverless da Vercel (independente do
+  `src/`, para compilar sozinha; constantes espelhadas do cliente).
+- `tests/sincronizacao.test.ts` — geração/validação, mesclagem,
+  pacote sem dados pessoais e comportamento sem servidor.
+- `docs/sincronizacao.md` — este documento.

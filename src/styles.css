@@ -943,3 +943,104 @@ footer strong { color: var(--tinta); font-size: 1.06rem; }
 /* Com três ações (WhatsApp, copiar, limpar), a grade vira duas colunas. */
 .lista-itens + .lista-acoes { grid-template-columns: 1fr 1fr; }
 .lista-itens + .lista-acoes .botao { text-align: center; }
+
+/* ---------- Foto da geladeira: consentimento e confirmação ---------- */
+
+/* Aviso curto junto ao botão, antes de qualquer envio. */
+.foto-nota {
+  margin: 0.6rem 0.25rem 0; color: var(--tinta-suave);
+  font-size: 0.92rem; line-height: 1.45;
+}
+
+/* Painel em etapas (consentimento, espera, confirmação), como o da voz. */
+.foto-painel {
+  background: var(--papel); border: 2px solid var(--verde);
+  border-radius: 1.4rem; padding: 1.1rem 1.15rem; margin-top: 0.9rem;
+  box-shadow: var(--sombra);
+}
+.foto-painel h3 { margin: 0.8rem 0 0.5rem; color: var(--verde-escuro); font-size: 1.2rem; }
+.foto-painel p { margin: 0.55rem 0 0; color: var(--tinta-suave); line-height: 1.5; }
+.foto-painel p strong { color: var(--tinta); }
+.foto-previa {
+  width: 100%; max-height: 16rem; object-fit: cover;
+  border-radius: 0.9rem; display: block;
+}
+.foto-consentimento { margin-top: 0.9rem; }
+.foto-acoes { grid-template-columns: 1fr; }
+.foto-acoes .botao { justify-content: center; text-align: center; }
+@media (min-width: 30rem) {
+  .foto-acoes { grid-template-columns: 1fr auto; }
+}
+.foto-espera { font-weight: 700; }
+
+/* Confirmação item a item: caixa grande, nome e confiança estimada. */
+.foto-itens { list-style: none; margin: 0.9rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.foto-item {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 0.6rem 0.9rem; flex-wrap: wrap;
+  background: var(--creme); border: 1.5px solid var(--linha);
+  border-radius: 1rem; padding: 0.55rem 0.9rem;
+}
+.foto-item:has(input:checked) { border-color: var(--verde); background: var(--verde-claro); }
+.foto-item.ja-marcado { opacity: 0.8; }
+.foto-item-rotulo {
+  display: flex; align-items: center; gap: 0.65rem; flex: 1;
+  cursor: pointer; min-height: 2.75rem;
+}
+.foto-item-rotulo input {
+  width: 1.5rem; height: 1.5rem; flex: none;
+  accent-color: var(--verde);
+}
+.foto-item-nome { font-weight: 800; color: var(--tinta); }
+.foto-ja-marcado {
+  background: var(--verde); color: #fff; border-radius: 999px;
+  padding: 0.14rem 0.6rem; font-size: 0.78rem; font-weight: 850;
+  white-space: nowrap;
+}
+.foto-confianca {
+  display: inline-flex; align-items: center; gap: 0.5rem;
+  color: var(--tinta-suave); font-size: 0.88rem; font-weight: 750;
+  white-space: nowrap;
+}
+.foto-confianca-barra {
+  width: 4.2rem; height: 0.55rem; border-radius: 999px;
+  background: var(--linha); overflow: hidden; flex: none;
+}
+.foto-confianca-barra > span {
+  display: block; height: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, var(--laranja), var(--verde));
+}
+
+/* ---------- Sincronização por código secreto (aba Mais) ---------- */
+
+/* Título longo quebra em linhas: ícone alinhado à primeira, não ao meio. */
+.sincronizacao h3 { align-items: flex-start; }
+.sincronizacao h3 .secao-icone { margin-top: 0.35rem; }
+
+/* Aviso sem suavizar: código perdido = sem recuperação. */
+.sincronizacao .sinc-aviso {
+  background: #fff0df; border: 1.5px solid rgb(242 118 46 / 0.55);
+  border-radius: 1.1rem; padding: 0.9rem 1.05rem; color: var(--tinta);
+}
+/* Código grande e espaçado, para ler, copiar e digitar sem confundir. */
+.sincronizacao .sinc-codigo {
+  margin: 0.8rem 0 0; padding: 1rem 0.8rem; text-align: center;
+  background: var(--verde-escuro); color: var(--creme);
+  border-radius: 1.1rem;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: clamp(0.9rem, 4.4vw, 1.2rem); font-weight: 800;
+  letter-spacing: 0.05em; overflow-wrap: anywhere;
+  user-select: all;
+}
+.sinc-acoes { grid-template-columns: 1fr; flex-wrap: wrap; }
+.sinc-acoes .botao { justify-content: center; text-align: center; }
+@media (min-width: 30rem) {
+  .sinc-acoes { grid-template-columns: 1fr auto; }
+}
+.sinc-secundario { margin-top: 0.7rem; margin-right: 0.5rem; }
+.sinc-apagar { margin-top: 0.9rem; }
+.sinc-colar { margin-top: 1.4rem; }
+.sinc-colar .campo input {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  letter-spacing: 0.06em; text-transform: uppercase;
+}
