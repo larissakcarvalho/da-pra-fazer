@@ -136,6 +136,14 @@ export interface SearchFilters {
   restricoes: Restriction[];
   fitness?: FitnessGoal | undefined;
   metaProteinaGramas?: number | undefined;
+  /**
+   * Assumir básicos universais de cozinha (sal, óleo/azeite, alho e
+   * cebola) como se estivessem em casa. Nunca é silencioso: a tela diz
+   * o que está assumindo, com interruptor para desligar, e cada card
+   * lista os básicos assumidos. Desligado, básico faltando é faltante
+   * leve: não esvazia o resultado, mas também não finge que existe.
+   */
+  assumirBasicosCozinha?: boolean;
 }
 
 /** Resultado do motor de combinação, com explicação para a interface. */
@@ -146,6 +154,8 @@ export interface MatchResult {
   aproveitados: string[];
   faltantesEssenciais: string[];
   faltantesOpcionais: string[];
+  /** Básicos de cozinha assumidos (não marcados) que a receita usa. */
+  basicosAssumidos: string[];
   principalFaltando: boolean;
   salvaItemQueVaiVencer: boolean;
   explicacao: string;

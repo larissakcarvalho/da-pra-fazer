@@ -8,7 +8,7 @@
  *    Só substituto explícito e coerente satisfaz item genérico da receita
  *    (patinho conta como "carne", nunca como "carne moída").
  */
-import { INGREDIENTE_POR_ID } from "../data/ingredients.js";
+import { INGREDIENTES, INGREDIENTE_POR_ID } from "../data/ingredients.js";
 import type {
   Diet,
   MatchResult,
@@ -17,6 +17,23 @@ import type {
   SearchFilters,
   SelectedIngredient,
 } from "../types.js";
+
+/**
+ * Básicos universais de cozinha: quase toda receita pede sal, óleo,
+ * alho e cebola como essenciais, e tratá-los como bloqueio comum
+ * esvaziava o resultado (ovo+frango+arroz+macarrão+feijão rendia só
+ * 2 ideias, porque tomate+cebola+alho já estouravam o corte).
+ * Com o interruptor ligado, eles são assumidos e nomeados na tela;
+ * desligado, são faltante leve no limiar das camadas. Nunca contam
+ * como item marcado nem como principal disponível.
+ */
+export const BASICOS_COZINHA: readonly string[] = [
+  "sal",
+  "azeite-oleo",
+  "alho",
+  "cebola",
+];
+const BASICO_COZINHA = new Set(BASICOS_COZINHA);
 
 /** Verifica se uma receita respeita a dieta escolhida. */
 export function respeitaDieta(receita: Recipe, dieta?: Diet): boolean {
@@ -84,6 +101,7 @@ export function combinarReceitas(
     const aproveitados: string[] = [];
     const faltantesEssenciais: string[] = [];
     const faltantesOpcionais: string[] = [];
+    const basicosAssumidos: string[] = [];
     let salvaItemQueVaiVencer = false;
 
     for (const item of receita.ingredientes) {
@@ -98,6 +116,16 @@ export function combinarReceitas(
       if (selecao && quantidadeOk) {
         aproveitados.push(selecao.ingredienteId);
         if (selecao.usarPrimeiro) salvaItemQueVaiVencer = true;
+      } else if (
+        item.essencial
+        && filtros.assumirBasicosCozinha
+        && BASICO_COZINHA.has(item.ingredienteId)
+        && item.ingredienteId !== receita.principalId
+      ) {
+        // Básico assumido pelo interruptor visível: não bloqueia, mas
+        // fica registrado para a tela nomear o que está assumindo.
+        // Nunca vale para o principal nem conta como item marcado.
+        basicosAssumidos.push(item.ingredienteId);
       } else if (item.essencial) {
         faltantesEssenciais.push(item.ingredienteId);
       } else {
@@ -113,15 +141,20 @@ export function combinarReceitas(
     );
     const principalFaltando = !porId.has(receita.principalId)
       && !(itemPrincipal?.substitutos ?? []).some((id) => porId.has(id));
-    const totalEssenciais = receita.ingredientes.filter((i) => i.essencial).length;
-    const essenciaisAproveitados = totalEssenciais - faltantesEssenciais.length;
-
-    // Sem nenhum item aproveitado, a receita não ajuda quem está com a
-    // geladeira quase vazia; ela fica fora dos resultados.
+    // Sem nenhum item marcado aproveitado, a receita não ajuda quem
+    // está com a geladeira quase vazia; ela fica fora dos resultados.
+    // Básico assumido sozinho não traz receita nenhuma.
     if (aproveitados.length === 0) continue;
 
-    // Filtro de faltantes máximos: 0 deixa só o que dá pra fazer agora,
-    // 1 e 2 aceitam completar pouquinho. Sem filtro, qualquer camada.
+    // Faltantes que não são básico de cozinha: são os que pesam no
+    // limiar das camadas. Alho/cebola/óleo/sal faltando não pode
+    // esvaziar a lista de quem marcou 5 itens de verdade.
+    const faltantesPesados = faltantesEssenciais.filter(
+      (id) => !BASICO_COZINHA.has(id),
+    );
+
+    // Filtro de faltantes máximos escolhido pela pessoa continua
+    // valendo sobre os faltantes reais (básico assumido não conta).
     if (
       filtros.faltantesMaximos !== undefined
       && faltantesEssenciais.length > filtros.faltantesMaximos
@@ -130,9 +163,17 @@ export function combinarReceitas(
     let camada: MatchResult["camada"];
     if (!principalFaltando && faltantesEssenciais.length === 0) {
       camada = "agora";
-    } else if (!principalFaltando && faltantesEssenciais.length <= 2) {
+    } else if (
+      !principalFaltando
+      && (faltantesPesados.length <= 2 || faltantesEssenciais.length <= 3)
+    ) {
+      // "Quase lá" generoso: até 2 faltantes de verdade, ou até 3 no
+      // total quando parte é básico de cozinha (tomate+cebola+alho
+      // não pode sumir com galinhada, penne com frango e arroz com ovo).
       camada = "quase-la";
-    } else if (principalFaltando && essenciaisAproveitados >= Math.ceil(totalEssenciais / 2)) {
+    } else if (principalFaltando && faltantesPesados.length <= 2) {
+      // Falta o principal e no máximo mais um item de verdade:
+      // comprando o principal (e completando pouquinho) destrava.
       camada = "vale-comprar";
     } else {
       continue;
@@ -148,12 +189,16 @@ export function combinarReceitas(
     if (filtros.fitness === "comer-melhor") pontuacao += receita.proteinaEstimadaGramas;
 
     const nome = (id: string) => INGREDIENTE_POR_ID.get(id)?.nome ?? id;
+    const assumidos = basicosAssumidos.length
+      ? ` Assumindo básico de cozinha: ${basicosAssumidos.map(nome).join(", ")}.`
+      : "";
     const explicacao =
-      camada === "agora"
-        ? `Usa ${aproveitados.length} itens marcados e não falta nada essencial.`
+      (camada === "agora"
+        ? `Usa ${aproveitados.length} ${aproveitados.length === 1 ? "item marcado" : "itens marcados"} e não falta nada essencial.`
         : camada === "quase-la"
           ? `Falta só: ${faltantesEssenciais.map(nome).join(", ")}.`
-          : `Falta o principal: ${nome(receita.principalId)}.`;
+          : `Falta o principal: ${nome(receita.principalId)}${faltantesEssenciais.length > 1 ? ` (e ${faltantesEssenciais.filter((id) => id !== receita.principalId).map(nome).join(", ")})` : ""}.`)
+      + assumidos;
 
     resultados.push({
       receita,
@@ -162,6 +207,7 @@ export function combinarReceitas(
       aproveitados,
       faltantesEssenciais,
       faltantesOpcionais,
+      basicosAssumidos,
       principalFaltando,
       salvaItemQueVaiVencer,
       explicacao: salvaItemQueVaiVencer
@@ -174,4 +220,64 @@ export function combinarReceitas(
   return resultados.sort(
     (a, b) => ordem[a.camada] - ordem[b.camada] || b.pontuacao - a.pontuacao,
   );
+}
+
+/** Item que, se a pessoa tiver, desbloqueia mais receitas. */
+export interface ItemDesbloqueio {
+  ingredienteId: string;
+  /** Receitas novas que entram nos resultados com este item. */
+  novasReceitas: number;
+  /** Receitas que passam a ser "dá pra fazer agora" com este item. */
+  novasAgora: number;
+}
+
+/**
+ * Painel "Acrescentar para desbloquear": para cada item ainda não
+ * marcado, mede de verdade quantas receitas entram e quantas viram
+ * "agora" se ele for marcado — sem estimativa inventada. Básico já
+ * assumido pelo interruptor não entra (já está contando); com o
+ * interruptor desligado, básico aparece aqui como qualquer item.
+ */
+export function itensParaDesbloquear(
+  receitas: Recipe[],
+  selecionados: SelectedIngredient[],
+  filtros: SearchFilters,
+  limite = 6,
+): ItemDesbloqueio[] {
+  const marcados = new Set(selecionados.map((item) => item.ingredienteId));
+  const atuais = combinarReceitas(receitas, selecionados, filtros);
+  const idsAtuais = new Set(atuais.map((r) => r.receita.id));
+  const agoraAtuais = new Set(
+    atuais.filter((r) => r.camada === "agora").map((r) => r.receita.id),
+  );
+
+  const candidatos = INGREDIENTES.filter(
+    (ingrediente) =>
+      !marcados.has(ingrediente.id)
+      && !(filtros.assumirBasicosCozinha && BASICO_COZINHA.has(ingrediente.id)),
+  );
+
+  return candidatos
+    .map((ingrediente) => {
+      const comItem = combinarReceitas(
+        receitas,
+        [...selecionados, { ingredienteId: ingrediente.id }],
+        filtros,
+      );
+      return {
+        ingredienteId: ingrediente.id,
+        novasReceitas: comItem.filter((r) => !idsAtuais.has(r.receita.id)).length,
+        novasAgora: comItem.filter(
+          (r) => r.camada === "agora" && !agoraAtuais.has(r.receita.id),
+        ).length,
+      };
+    })
+    .filter((item) => item.novasReceitas > 0 || item.novasAgora > 0)
+    .sort(
+      (a, b) =>
+        b.novasAgora - a.novasAgora
+        || b.novasReceitas - a.novasReceitas
+        || a.ingredienteId.localeCompare(b.ingredienteId),
+    )
+    .slice(0, limite);
 }

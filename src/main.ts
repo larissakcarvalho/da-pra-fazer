@@ -6,7 +6,10 @@
  */
 import { INGREDIENTES, INGREDIENTE_POR_ID, normalizarTexto } from "./data/ingredients.js";
 import { RECEITAS } from "./data/recipes.js";
-import { combinarReceitas, respeitaDieta, respeitaRestricoes } from "./lib/matching.js";
+import {
+  BASICOS_COZINHA, combinarReceitas, itensParaDesbloquear,
+  respeitaDieta, respeitaRestricoes,
+} from "./lib/matching.js";
 import { registrarEvento } from "./lib/analytics.js";
 import { imagemReceita } from "./lib/recipe-image.js";
 import { reconhecerFotoGeladeira } from "./lib/geladeira-cliente.js";
@@ -32,7 +35,12 @@ import type { Diet, FitnessGoal, Meal, Recipe, Restriction, SearchFilters, Selec
 type Aba = "receitas" | "favoritas" | "lista" | "mais";
 const app = document.querySelector<HTMLDivElement>("#app")!;
 const selecionados = new Map<string, SelectedIngredient>();
-const filtros: SearchFilters = { restricoes: [] };
+// Básicos de cozinha assumidos por padrão, mas nunca em silêncio: a
+// tela de resultados nomeia sal/óleo/alho/cebola e tem interruptor
+// para desligar. Nada disso pré-seleciona item na tela de itens.
+const filtros: SearchFilters = { restricoes: [], assumirBasicosCozinha: true };
+/** Camadas de resultado expandidas além das primeiras receitas. */
+const camadasExpandidas = new Set<string>();
 let aba: Aba = "receitas";
 let etapa = 1;
 let receitaAberta: Recipe | undefined;
@@ -688,6 +696,12 @@ function cartaoReceita(resultado: ReturnType<typeof combinarReceitas>[number]): 
     <li>${esc(r.culinaria)}${r.uf ? ` · ${r.uf}` : ""}</li>${r.versaoAdaptada ? "<li>versão adaptada</li>" : ""}${seloJaFez(r.id)}
   </ul>
   <p class="receita-explicacao">${esc(resultado.explicacao)}</p>
+  ${resultado.faltantesEssenciais.length ? `<div class="faltantes-acoes">
+    <span>Tem algum destes em casa?</span>
+    ${resultado.faltantesEssenciais.map((id) => `<span class="faltante-item">${esc(nomeIngrediente(id))}
+      <button class="mini-botao tenho-botao" data-acao="tenho-isso" data-valor="${id}"
+        aria-label="Tenho ${esc(nomeIngrediente(id))}: marcar e recalcular">Tenho</button></span>`).join("")}
+  </div>` : ""}
   <p class="receita-nutri"><span><strong>${r.caloriasEstimadas}</strong> kcal</span>
   <span><strong>${r.proteinaEstimadaGramas} g</strong> de proteína</span><small>estimativa por porção</small></p>
   <button class="botao laranja receita-abrir" data-acao="receita" data-valor="${r.id}">Ver receita <span aria-hidden="true">→</span></button></article>`;
@@ -699,31 +713,60 @@ function etapaResultados(): string {
   const basicos = basicosParaMatching(perfil)
     .filter((id) => INGREDIENTE_POR_ID.has(id) && !selecionados.has(id))
     .map((ingredienteId) => ({ ingredienteId }));
-  const resultados = combinarReceitas(
-    RECEITAS,
-    [...selecionados.values(), ...basicos],
-    filtros,
-  );
+  const marcados = [...selecionados.values(), ...basicos];
+  const resultados = combinarReceitas(RECEITAS, marcados, filtros);
+  const desbloqueio = itensParaDesbloquear(RECEITAS, marcados, filtros);
   const camadas = [["agora", "Dá pra fazer agora"], ["quase-la", "Quase lá"], ["vale-comprar", "Vale comprar um item"]] as const;
   const descricoes: Record<string, string> = {
     "agora": "Só com o que você marcou. É pegar e cozinhar.",
-    "quase-la": "Falta pouquinho — dá pra adaptar ou completar.",
-    "vale-comprar": "Comprando um item, essas destravam.",
+    "quase-la": "Falta pouquinho — dá pra adaptar, completar ou tocar em “Tenho” se tiver em casa.",
+    "vale-comprar": "Falta o ingrediente principal: comprando ele, essas destravam.",
   };
+  const vazias: Record<string, string> = {
+    "agora": "Nenhuma receita fecha só com os itens marcados ainda. Olha o “quase lá” ou acrescenta um item abaixo para desbloquear.",
+    "quase-la": "Nenhuma receita está a pouquinhos itens de distância com esses filtros.",
+    "vale-comprar": "Nenhuma receita está a um ingrediente principal de distância com esses filtros.",
+  };
+  const nomesBasicos = BASICOS_COZINHA.map(nomeIngrediente).join(", ");
   return `${indicadorEtapas()}<section class="resultados">
   <div class="painel-cabeca resultados-cabeca"><h2>Olha o que dá pra montar</h2>
   <p>${resultados.length} ideia${resultados.length === 1 ? "" : "s"} a partir dos seus ${selecionados.size} itens${basicos.length ? `, contando seus ${basicos.length} básicos de sempre` : ""}, da mais pronta pra mais distante.</p>
+  ${mensagem ? `<p class="aviso" role="status">${esc(mensagem)}</p>` : ""}
+  <div class="basicos-cozinha" role="group" aria-label="Básicos de cozinha assumidos">
+    <p>${filtros.assumirBasicosCozinha
+      ? `<strong>Assumindo básicos de cozinha:</strong> ${esc(nomesBasicos)}. Eles não foram marcados por você — se não tiver algum, desliga aqui.`
+      : `<strong>Básicos de cozinha desligados:</strong> ${esc(nomesBasicos)} só contam se você marcar. Faltando, eles aparecem como faltante leve nos cards.`}</p>
+    <button class="mini-botao grande" data-acao="basicos-cozinha-alternar"
+      aria-pressed="${Boolean(filtros.assumirBasicosCozinha)}">${filtros.assumirBasicosCozinha ? "Desligar básicos" : "Assumir básicos"}</button>
+  </div>
   <details class="metodo-estimativa"><summary>Como calorias e proteína são estimadas</summary>
   <p>${METODO_ESTIMATIVA}</p></details></div>
+  ${desbloqueio.length ? `<section class="desbloqueio" aria-label="Acrescentar para desbloquear">
+    <h3>Acrescentar para desbloquear</h3>
+    <p>Tem alguma destas coisas em casa? Toca em “Tenho isso” que a gente marca e recalcula na hora, sem voltar etapas.</p>
+    <ul class="desbloqueio-lista">${desbloqueio.map((item) => `<li>
+      <span class="desbloqueio-texto"><strong>Com ${esc(nomeIngrediente(item.ingredienteId))}:</strong>
+      ${item.novasAgora ? `+${item.novasAgora} ${item.novasAgora === 1 ? "receita pronta" : "receitas prontas"} pra fazer agora` : ""}
+      ${item.novasAgora && item.novasReceitas ? " e " : ""}
+      ${item.novasReceitas ? `+${item.novasReceitas} ${item.novasReceitas === 1 ? "ideia nova" : "ideias novas"}` : ""}</span>
+      <button class="mini-botao grande tenho-botao" data-acao="tenho-isso" data-valor="${item.ingredienteId}"
+        aria-label="Tenho ${esc(nomeIngrediente(item.ingredienteId))}: marcar e recalcular">Tenho isso</button>
+    </li>`).join("")}</ul>
+  </section>` : ""}
   ${resultados.length ? camadas.map(([camada, titulo]) => {
     const itens = resultados.filter((r) => r.camada === camada);
-    return itens.length ? `<div class="camada">
+    const expandida = camadasExpandidas.has(camada);
+    const mostrados = expandida ? itens : itens.slice(0, 12);
+    return `<div class="camada">
       <div class="camada-cabeca"><h3>${titulo}</h3><span class="camada-conta">${itens.length}</span></div>
-      <p class="camada-desc">${descricoes[camada]}</p>
-      <div class="grade">${itens.slice(0, 18).map(cartaoReceita).join("")}</div></div>` : "";
+      <p class="camada-desc">${itens.length ? descricoes[camada] : vazias[camada]}</p>
+      ${itens.length ? `<div class="grade">${mostrados.map(cartaoReceita).join("")}</div>
+      ${itens.length > mostrados.length ? `<button class="mini-botao grande mostrar-mais" data-acao="expandir-camada" data-valor="${camada}" aria-expanded="false">Mostrar as outras ${itens.length - mostrados.length} de ${itens.length} nesta camada</button>` : ""}
+      ${expandida && itens.length > 12 ? `<button class="mini-botao grande mostrar-mais" data-acao="expandir-camada" data-valor="${camada}" aria-expanded="true">Mostrar menos nesta camada</button>` : ""}` : ""}
+    </div>`;
   }).join("") : `<div class="painel vazio">
   <p><strong>Com esses itens, ainda não fechou uma receita.</strong><br />
-  Volta e marca mais um item, relaxa um filtro ou escolhe uma base como ovo, arroz, macarrão ou cuscuz.</p></div>`}
+  Acrescenta um item no painel acima, relaxa um filtro ou escolhe uma base como ovo, arroz, macarrão ou cuscuz.</p></div>`}
   </section>${barraAcao("Achou alguma<br />pra hoje?", "Nova busca", "reiniciar", true)}`;
 }
 
@@ -1515,6 +1558,19 @@ app.addEventListener("click", (evento) => {
   if (acao === "ingrediente") selecionados.has(valor) ? selecionados.delete(valor) : selecionados.set(valor, { ingredienteId: valor });
   if (acao === "expandir-categoria") categoriasExpandidas.has(valor) ? categoriasExpandidas.delete(valor) : categoriasExpandidas.add(valor);
   if (acao === "limpar") selecionados.clear();
+  // "Tenho isso" do painel de desbloqueio e dos cards: marca o item e
+  // recalcula os resultados na hora, sem sair da etapa de receitas.
+  if (acao === "tenho-isso" && INGREDIENTE_POR_ID.has(valor)) {
+    selecionados.set(valor, { ingredienteId: valor });
+    mensagem = `${nomeIngrediente(valor)} marcado. Recalculei as receitas com ele.`;
+  }
+  if (acao === "basicos-cozinha-alternar") {
+    filtros.assumirBasicosCozinha = !filtros.assumirBasicosCozinha;
+    mensagem = filtros.assumirBasicosCozinha
+      ? "Básicos de cozinha assumidos: sal, óleo/azeite, alho e cebola."
+      : "Básicos desligados: só conta o que você marcar.";
+  }
+  if (acao === "expandir-camada") camadasExpandidas.has(valor) ? camadasExpandidas.delete(valor) : camadasExpandidas.add(valor);
   if (acao === "avancar" && etapa === 1 && !selecionados.size) mensagem = "Marca pelo menos 1 item pra continuar.";
   else if (acao === "avancar") {
     if (etapa === 1) registrarEvento("marcou_ingredientes", { quantidade: selecionados.size });

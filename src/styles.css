@@ -1044,3 +1044,38 @@ footer strong { color: var(--tinta); font-size: 1.06rem; }
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   letter-spacing: 0.06em; text-transform: uppercase;
 }
+
+/* Básicos de cozinha assumidos, painel de desbloqueio e "Tenho" */
+.basicos-cozinha {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem;
+  background: var(--verde-claro); border: 1px solid var(--linha-verde);
+  border-radius: 1.1rem; padding: 0.8rem 0.95rem; margin-top: 0.9rem;
+}
+.basicos-cozinha p { margin: 0; flex: 1 1 14rem; color: var(--verde-escuro); font-size: 0.94rem; }
+.desbloqueio {
+  background: var(--papel); border: 2px solid var(--laranja, #d96c2c);
+  border-radius: 1.4rem; padding: 1.1rem 1.15rem; margin-top: 1.2rem;
+  box-shadow: var(--sombra);
+}
+.desbloqueio h3 { margin: 0 0 0.4rem; color: var(--verde-escuro); font-size: 1.2rem; }
+.desbloqueio > p { margin: 0 0 0.8rem; color: var(--tinta-suave); }
+.desbloqueio-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.55rem; }
+.desbloqueio-lista li {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.8rem;
+  background: var(--creme, #fff7e8); border: 1px solid var(--linha);
+  border-radius: 1rem; padding: 0.6rem 0.8rem;
+}
+.desbloqueio-texto { color: var(--verde-escuro); font-size: 0.96rem; }
+.tenho-botao { flex: none; font-weight: 900; }
+.faltantes-acoes {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem;
+  color: var(--tinta-suave); font-size: 0.92rem;
+}
+.faltante-item {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  background: var(--creme, #fff7e8); border: 1px dashed var(--linha);
+  border-radius: 999px; padding: 0.25rem 0.35rem 0.25rem 0.7rem;
+  color: var(--verde-escuro); font-weight: 700;
+}
+.faltante-item .tenho-botao { min-height: 2rem; padding: 0.25rem 0.7rem; }
+.camada .mostrar-mais { margin-top: 0.9rem; }
