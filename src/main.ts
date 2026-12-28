@@ -6,8 +6,16 @@
  */
 import { INGREDIENTES, INGREDIENTE_POR_ID, normalizarTexto } from "./data/ingredients.js";
 import { RECEITAS } from "./data/recipes.js";
-import { combinarReceitas } from "./lib/matching.js";
+import { combinarReceitas, respeitaDieta, respeitaRestricoes } from "./lib/matching.js";
 import { registrarEvento } from "./lib/analytics.js";
+import { imagemReceita } from "./lib/recipe-image.js";
+import {
+  DIAS_SEMANA, METODO_ESTIMATIVA, alternativasDoDia, escalarQuantidade,
+  formatarNumero, gerarSemana, hashDaReceita, idDaHash, interpretarComandoVoz,
+  itensDaFala, listaDaSemana, migrarSemana, pacoteExportacao, rotuloDificuldade,
+  rotuloPanelas, sanitizarPerfil, sanitizarPreferencias, textoValidacoes,
+  unidadeEsperada, type Perfil, type Preferencias, type Semana, type SessaoValidacao,
+} from "./lib/interface.js";
 import type { Diet, FitnessGoal, Meal, Recipe, Restriction, SearchFilters, SelectedIngredient } from "./types.js";
 
 type Aba = "receitas" | "favoritas" | "lista" | "mais";
@@ -33,14 +41,192 @@ const ler = <T>(chave: string, padrao: T): T => {
 const salvar = (chave: string, valor: unknown) => localStorage.setItem(chave, JSON.stringify(valor));
 let favoritas = new Set<string>(ler<string[]>("dpf-favoritas", []));
 let listaCompras = ler<string[]>("dpf-lista", []);
-let validacoes = ler<unknown[]>("dpf-validacoes", []);
-let semana = ler<string[]>("dpf-semana", []);
+let validacoes = ler<SessaoValidacao[]>("dpf-validacoes", []);
+// Semana: migra o formato antigo (lista de ids) para seg–dom com segurança.
+let semana: Semana = migrarSemana(ler<unknown>("dpf-semana", null), new Set(RECEITAS.map((r) => r.id)));
+salvar("dpf-semana", semana);
+// Perfil opcional: só existe com consentimento explícito (ver aba Mais).
+// Ao abrir, ele NUNCA pré-seleciona nada: só aplica se a pessoa pedir.
+let perfil: Perfil | undefined = sanitizarPerfil(ler<unknown>("dpf-perfil", null));
+let preferencias: Preferencias = sanitizarPreferencias(ler<unknown>("dpf-preferencias", null));
+
+/** Reaplica fonte grande/alto contraste salvos, inclusive ao abrir o app. */
+function aplicarPreferencias(): void {
+  document.body.classList.toggle("fonte-grande", preferencias.fonteGrande);
+  document.body.classList.toggle("alto-contraste", preferencias.altoContraste);
+}
+aplicarPreferencias();
+
+/** Porções escolhidas no detalhe (1–6); null usa as porções da receita. */
+let porcoesDetalhe: number | null = null;
+/** Itens entendidos pela voz, aguardando confirmação dentro do app. */
+let vozItens: string[] | null = null;
+let vozMensagem = "";
+/** Mensagens próprias de cada seção da aba Mais, perto do botão usado. */
+let perfilMensagem = "";
+let semanaMensagem = "";
+let validacaoMensagem = "";
+/** Dia da semana com a lista de alternativas aberta para troca. */
+let trocandoDia: number | null = null;
+/** Apagar dados pede confirmação em duas etapas, dentro do app. */
+let confirmarApagar = false;
 
 const esc = (texto: string) => texto.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const nomeIngrediente = (id: string) => INGREDIENTE_POR_ID.get(id)?.nome ?? id;
 const chip = (acao: string, valor: string, rotulo: string, ativo: boolean) =>
   `<button class="chip" data-acao="${acao}" data-valor="${esc(valor)}" aria-pressed="${ativo}">${esc(rotulo)}</button>`;
 
+
+/** Baixa um arquivo gerado na hora (exportações de perfil e de teste). */
+function baixarArquivo(nome: string, conteudo: string, tipo = "application/json"): void {
+  const url = URL.createObjectURL(new Blob([conteudo], { type: `${tipo};charset=utf-8` }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = nome;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Copia texto com retorno honesto quando o navegador não permite. */
+async function copiarTexto(texto: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(texto);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Compartilha pelo menu do aparelho; sem suporte, copia como reserva. */
+async function compartilharTexto(titulo: string, texto: string, url?: string): Promise<string> {
+  if (navigator.share) {
+    try {
+      await navigator.share(url ? { title: titulo, text: texto, url } : { title: titulo, text: texto });
+      return "Compartilhado pelo menu do aparelho.";
+    } catch (erro) {
+      if ((erro as Error).name === "AbortError") return "";
+    }
+  }
+  return (await copiarTexto(url ?? texto))
+    ? "Este navegador não tem menu de compartilhar aqui: copiei para você colar onde quiser."
+    : "Não consegui compartilhar nem copiar neste navegador.";
+}
+
+/* ---------- Voz: reconhecimento e leitura, com suporte honesto ---------- */
+
+interface ReconhecimentoVoz {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  start(): void;
+  stop(): void;
+  onresult: ((evento: {
+    resultIndex: number;
+    results: { length: number; [i: number]: { [j: number]: { transcript: string } } };
+  }) => void) | null;
+  onerror: ((evento: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+}
+
+function construtorReconhecimento(): (new () => ReconhecimentoVoz) | undefined {
+  const janela = window as unknown as {
+    SpeechRecognition?: new () => ReconhecimentoVoz;
+    webkitSpeechRecognition?: new () => ReconhecimentoVoz;
+  };
+  return janela.SpeechRecognition ?? janela.webkitSpeechRecognition;
+}
+const suportaReconhecimento = (): boolean => Boolean(construtorReconhecimento());
+const suportaLeitura = (): boolean => "speechSynthesis" in window;
+
+/** Estado do modo mãos livres: voz, comandos e tela acesa. */
+let maosLivres = false;
+let maosMensagem = "";
+let reconhecimentoMaos: ReconhecimentoVoz | null = null;
+let travaTela: { release(): Promise<void> } | null = null;
+
+/** Lê o passo atual em voz alta, em pt-BR, quando o navegador suporta. */
+function falarPasso(): void {
+  if (!receitaAberta || !suportaLeitura()) return;
+  try {
+    window.speechSynthesis.cancel();
+    const passo = receitaAberta.passos[Math.min(passoAtual, receitaAberta.passos.length - 1)]!;
+    const fala = new SpeechSynthesisUtterance(
+      `Passo ${passoAtual + 1} de ${receitaAberta.passos.length}. ${passo}`,
+    );
+    fala.lang = "pt-BR";
+    const vozPt = window.speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith("pt"));
+    if (vozPt) fala.voice = vozPt;
+    window.speechSynthesis.speak(fala);
+  } catch {
+    // Leitura falhou neste navegador: comandos e botões seguem funcionando.
+  }
+}
+
+/** Para leitura, comandos e trava de tela. Chamado ao sair do modo. */
+function pararMaosLivres(): void {
+  maosLivres = false;
+  if (suportaLeitura()) window.speechSynthesis.cancel();
+  reconhecimentoMaos?.stop();
+  reconhecimentoMaos = null;
+  void travaTela?.release().catch(() => undefined);
+  travaTela = null;
+}
+
+/**
+ * Liga o mãos livres de verdade: lê o passo, ouve "próximo", "anterior",
+ * "repetir" e "parar" e mantém a tela acesa. Onde não há suporte, avisa
+ * dentro do app e os botões continuam funcionando normalmente.
+ */
+function iniciarMaosLivres(): void {
+  maosLivres = true;
+  maosMensagem = "";
+  void (navigator as Navigator & {
+    wakeLock?: { request(tipo: string): Promise<{ release(): Promise<void> }> };
+  }).wakeLock?.request("screen")
+    .then((trava) => { travaTela = trava; })
+    .catch(() => undefined);
+  if (suportaLeitura()) falarPasso();
+  const Construtor = construtorReconhecimento();
+  if (!Construtor) {
+    maosMensagem = "Este navegador não ouve comandos de voz. A leitura em voz alta e os botões Anterior/Próximo continuam funcionando.";
+    return;
+  }
+  const reconhecimento = new Construtor();
+  reconhecimento.lang = "pt-BR";
+  reconhecimento.continuous = true;
+  reconhecimento.interimResults = false;
+  reconhecimento.onresult = (evento) => {
+    if (!maosLivres || !receitaAberta) return;
+    const frase = evento.results[evento.results.length - 1]?.[0]?.transcript ?? "";
+    const comando = interpretarComandoVoz(frase);
+    if (!comando) return;
+    if (comando === "parar") {
+      pararMaosLivres();
+      maosMensagem = "Mãos livres desligado pelo comando de voz.";
+      renderizar();
+      return;
+    }
+    if (comando === "proximo") passoAtual = Math.min(receitaAberta.passos.length - 1, passoAtual + 1);
+    if (comando === "anterior") passoAtual = Math.max(0, passoAtual - 1);
+    renderizar();
+    falarPasso();
+  };
+  reconhecimento.onerror = (evento) => {
+    if (evento.error === "not-allowed" || evento.error === "service-not-allowed") {
+      maosMensagem = "Microfone não autorizado: sem comandos de voz. A leitura e os botões continuam funcionando.";
+      reconhecimentoMaos = null;
+      renderizar();
+    }
+  };
+  reconhecimento.onend = () => {
+    // Alguns navegadores encerram sozinhos; religa enquanto o modo estiver ativo.
+    if (maosLivres && reconhecimentoMaos === reconhecimento) {
+      try { reconhecimento.start(); } catch { /* já ouvindo */ }
+    }
+  };
+  reconhecimentoMaos = reconhecimento;
+  try { reconhecimento.start(); } catch { /* permissão pendente */ }
+}
 
 const iconeAba = (id: Aba): string => {
   const caminhos: Record<Aba, string> = {
@@ -137,6 +323,19 @@ function etapaIngredientes(): string {
     <button class="botao" data-acao="voz"><span aria-hidden="true">🎙</span> Falar itens</button>
     <label class="botao claro" for="foto"><span aria-hidden="true">📷</span> Foto geladeira</label><input id="foto" type="file" accept="image/*" hidden />
   </div>
+  ${suportaReconhecimento() ? "" : `<p class="aviso" role="status">Falar itens não funciona neste navegador (ele não tem reconhecimento de voz). Use a busca ou os chips abaixo — o resto do app funciona igual.</p>`}
+  ${vozMensagem ? `<p class="aviso" role="status">${esc(vozMensagem)}</p>` : ""}
+  ${vozItens ? `<div class="voz-confirmacao" role="group" aria-label="Confirmar itens entendidos pela voz">
+    <h3>Entendi estes itens</h3>
+    <div class="resumo-chips">${vozItens.map((id) => `<span class="resumo-chip">${esc(nomeIngrediente(id))}</span>`).join("")}</div>
+    <p>Nada foi marcado ainda. Confere e decide:</p>
+    <div class="lista-acoes">
+      <button class="botao laranja" data-acao="voz-marcar">Marcar estes itens</button>
+      <button class="botao claro" data-acao="voz-cancelar">Cancelar</button>
+    </div></div>` : ""}
+  ${perfil && perfil.despensa.length ? `<div class="despensa-banner">
+    <p>Você tem uma despensa salva neste navegador (${perfil.despensa.length} ${perfil.despensa.length === 1 ? "item" : "itens"}). Ela <strong>não</strong> entra sozinha: só quando você pedir.</p>
+    <button class="botao" data-acao="usar-despensa">Usar minha despensa</button></div>` : ""}
   ${fotoUrl ? `<div class="aviso foto-aviso"><img src="${fotoUrl}" alt="Foto enviada para conferência" />
   <p>Confira a foto e marque abaixo os itens que você reconhece. Nada é aplicado sem sua confirmação.</p></div>` : ""}
   ${mensagem ? `<p class="aviso" role="status">${esc(mensagem)}</p>` : ""}
@@ -153,12 +352,20 @@ function etapaIngredientes(): string {
     <p><strong>Nada com esse nome por aqui.</strong><br />Tenta outro termo ou limpa a busca pra ver tudo.</p></div>`}
   ${selecionados.size ? `<div class="quantidades"><h3>Quantidade e validade</h3>
   <p class="quantidades-dica">Opcional: ajuda a acertar a porção e a salvar o que vai vencer.</p>
-  ${[...selecionados.values()].map((item) => `
+  ${[...selecionados.values()].map((item) => {
+    // Unidade esperada: a mesma que as receitas pedem para este item.
+    const { unidade, exemplo } = unidadeEsperada(item.ingredienteId, RECEITAS);
+    return `
     <div class="quantidade-item"><strong>${esc(nomeIngrediente(item.ingredienteId))}</strong>
-    <label class="quantidade-campo"><span>Qtd. aprox.</span>
-      <input type="number" min="0" step="any" inputmode="decimal" placeholder="—" data-quantidade="${item.ingredienteId}" value="${item.quantidadeAproximada ?? ""}" /></label>
+    <label class="quantidade-campo"><span>Qtd. aprox. em ${esc(unidade)}</span>
+      <input type="number" min="0" step="any" inputmode="decimal" placeholder="${formatarNumero(exemplo)}"
+        aria-label="Quantidade aproximada de ${esc(nomeIngrediente(item.ingredienteId))} em ${esc(unidade)}"
+        data-quantidade="${item.ingredienteId}" value="${item.quantidadeAproximada ?? ""}" />
+      <span class="quantidade-unidade">${esc(unidade)}</span></label>
+    <small class="quantidade-exemplo">Ex.: ${formatarNumero(exemplo)} ${esc(unidade)} é o que uma receita típica pede.</small>
     <label class="vencer"><input type="checkbox" data-vencer="${item.ingredienteId}" ${item.usarPrimeiro ? "checked" : ""} />
-      <span>Usar primeiro, vai vencer</span></label></div>`).join("")}</div>` : ""}
+      <span>Usar primeiro, vai vencer</span></label></div>`;
+  }).join("")}</div>` : ""}
   </section>
   ${barraAcao("Marca o que<br />tem aí", "Continuar: o que quero agora")}`;
 }
@@ -197,29 +404,18 @@ function etapaDieta(): string {
   <div class="grupo">
   <label class="campo"><span>Meta de proteína por refeição, em gramas (opcional)</span>
   <input id="meta-proteina" type="number" min="0" inputmode="numeric" placeholder="Ex.: 30" value="${filtros.metaProteinaGramas ?? ""}" /></label>
-  <p class="nota">Calorias e proteína são <strong>estimativas por porção</strong>, calculadas pelo ingrediente principal e pelo tipo de preparo. Não são prescrição de dieta.</p></div>
+  <p class="nota">${METODO_ESTIMATIVA}</p></div>
   </section>${barraAcao("Tudo opcional,<br />tudo combinável", "Ver o que dá pra fazer", "avancar", true)}`;
 }
 
 /**
- * Adesivo gastronômico próprio de cada receita: prato ilustrado em SVG com
- * cores derivadas do ingrediente principal. É ilustração do projeto, não
- * foto — nenhuma foto de terceiros é distribuída ou declarada como dela.
+ * Foto ilustrativa da categoria da receita (frango, peixe, massa, doce...).
+ * Cada receita mostra a imagem coerente com o prato; o selo e o texto
+ * alternativo deixam claro que é foto ilustrativa, não do prato exato.
  */
 function arteReceita(r: Recipe): string {
-  const paletas: Record<string, [string, string, string]> = {
-    frango: ["#F5A623", "#E8503A", "#57B96F"], carne: ["#B5502E", "#7C4A21", "#57B96F"],
-    "carne-moida": ["#B5502E", "#E8503A", "#57B96F"], peixe: ["#7FB3C8", "#F2762E", "#57B96F"],
-    sardinha: ["#7FB3C8", "#E8503A", "#57B96F"], atum: ["#7FB3C8", "#F5A623", "#57B96F"],
-    camarao: ["#F28B6C", "#E8503A", "#57B96F"], ovo: ["#F5A623", "#FFF3D6", "#57B96F"],
-    macarrao: ["#F2C14E", "#E8503A", "#2E9E5B"], arroz: ["#FFF3D6", "#F2762E", "#57B96F"],
-    feijao: ["#8A5A3B", "#5C3A21", "#57B96F"], cuscuz: ["#F2C14E", "#F2762E", "#57B96F"],
-    tapioca: ["#FFFDF7", "#F2762E", "#57B96F"], queijo: ["#F2C14E", "#E8A020", "#57B96F"],
-    chocolate: ["#6B4226", "#F2C14E", "#E8503A"], banana: ["#F7D154", "#FFF3D6", "#57B96F"],
-    batata: ["#E8C98A", "#F2762E", "#57B96F"], tomate: ["#E8503A", "#F2762E", "#2E9E5B"],
-  };
-  // Foto editorial adulta do app (sem ilustração infantilizada).
-  return `<div class="receita-arte" aria-hidden="true"><img src="./assets/ingredientes.jpg" alt="" loading="lazy" /><span class="receita-arte-selo">foto editorial</span></div>`;
+  const imagem = imagemReceita(r);
+  return `<div class="receita-arte"><img src="${imagem.src}" alt="${esc(imagem.alt)}" loading="lazy" /><span class="receita-arte-selo">foto ilustrativa</span></div>`;
 }
 
 function cartaoReceita(resultado: ReturnType<typeof combinarReceitas>[number]): string {
@@ -233,6 +429,7 @@ function cartaoReceita(resultado: ReturnType<typeof combinarReceitas>[number]): 
   <h3>${esc(r.titulo)}</h3>
   <ul class="meta-pilulas">
     <li>⏱ ${r.minutos} min</li><li>🍽 ${r.porcoes} porç${r.porcoes > 1 ? "ões" : "ão"}</li>
+    <li>${rotuloDificuldade(r)}</li><li>🍳 ${rotuloPanelas(r)}</li>
     <li>${esc(r.culinaria)}${r.uf ? ` · ${r.uf}` : ""}</li>${r.versaoAdaptada ? "<li>versão adaptada</li>" : ""}
   </ul>
   <p class="receita-explicacao">${esc(resultado.explicacao)}</p>
@@ -251,7 +448,9 @@ function etapaResultados(): string {
   };
   return `${indicadorEtapas()}<section class="resultados">
   <div class="painel-cabeca resultados-cabeca"><h2>Olha o que dá pra montar</h2>
-  <p>${resultados.length} ideia${resultados.length === 1 ? "" : "s"} a partir dos seus ${selecionados.size} itens, da mais pronta pra mais distante.</p></div>
+  <p>${resultados.length} ideia${resultados.length === 1 ? "" : "s"} a partir dos seus ${selecionados.size} itens, da mais pronta pra mais distante.</p>
+  <details class="metodo-estimativa"><summary>Como calorias e proteína são estimadas</summary>
+  <p>${METODO_ESTIMATIVA}</p></details></div>
   ${resultados.length ? camadas.map(([camada, titulo]) => {
     const itens = resultados.filter((r) => r.camada === camada);
     return itens.length ? `<div class="camada">
@@ -266,6 +465,7 @@ function etapaResultados(): string {
 
 function detalheReceita(r: Recipe): string {
   const passo = r.passos[Math.min(passoAtual, r.passos.length - 1)]!;
+  const porcoes = porcoesDetalhe ?? r.porcoes;
   return `<article class="detalhe">
   <div class="detalhe-hero">
     <button class="detalhe-voltar" data-acao="fechar-receita"><span aria-hidden="true">←</span> Receitas</button>
@@ -275,19 +475,35 @@ function detalheReceita(r: Recipe): string {
     <p class="detalhe-culinaria">${esc(r.culinaria)}${r.uf ? ` · ${r.uf}` : ""}${r.versaoAdaptada ? " · versão adaptada" : ""}</p>
     <h2>${esc(r.titulo)}</h2>
     <ul class="meta-pilulas claras">
-      <li>⏱ ${r.minutos} min</li><li>🍽 ${r.porcoes} porç${r.porcoes > 1 ? "ões" : "ão"}</li>
+      <li>⏱ ${r.minutos} min</li><li>🍽 ${porcoes} porç${porcoes > 1 ? "ões" : "ão"}</li>
+      <li>${rotuloDificuldade(r)}</li><li>🍳 ${rotuloPanelas(r)}</li>
       <li>${r.caloriasEstimadas} kcal</li><li>${r.proteinaEstimadaGramas} g de proteína</li>
     </ul>
+    <div class="detalhe-acoes">
+      <button class="mini-botao grande" data-acao="compartilhar-receita">Compartilhar receita</button>
+      <button class="mini-botao grande" data-acao="copiar-link-receita">Copiar link</button>
+    </div>
   </div>
   ${r.observacao ? `<p class="aviso">${esc(r.observacao)}</p>` : ""}
+  ${mensagem ? `<p class="aviso" role="status">${esc(mensagem)}</p>` : ""}
   <section class="painel detalhe-secao"><h3>Ingredientes</h3>
+  <div class="porcoes" role="group" aria-label="Ajustar porções">
+    <span>Porções</span>
+    <button class="mini-botao" data-acao="porcoes" data-valor="-1" ${porcoes <= 1 ? "disabled" : ""} aria-label="Diminuir porções">−</button>
+    <strong aria-live="polite">${porcoes}</strong>
+    <button class="mini-botao" data-acao="porcoes" data-valor="1" ${porcoes >= 6 ? "disabled" : ""} aria-label="Aumentar porções">+</button>
+    <small>quantidades ajustadas de 1 a 6 porções (receita original: ${r.porcoes})</small>
+  </div>
   <ul class="checklist">${r.ingredientes.map((i) => {
     const tem = selecionados.has(i.ingredienteId);
+    const quantidade = escalarQuantidade(i.quantidade, r.porcoes, porcoes, i.unidade);
     return `<li class="${tem ? "tem" : "falta"}"><span class="check" aria-hidden="true">${tem ? "✓" : "!"}</span>
     <span class="check-texto"><strong>${esc(nomeIngrediente(i.ingredienteId))}</strong>
-    <small>${i.quantidade} ${esc(i.unidade)}${i.essencial ? "" : " · opcional"}${tem ? " · você tem" : " · falta"}</small></span>
+    <small>${formatarNumero(quantidade)} ${esc(i.unidade)}${i.essencial ? "" : " · opcional"}${tem ? " · você tem" : " · falta"}</small></span>
     ${tem ? "" : `<button class="mini-botao" data-acao="comprar" data-valor="${esc(nomeIngrediente(i.ingredienteId))}">Pôr na lista</button>`}</li>`;
-  }).join("")}</ul></section>
+  }).join("")}</ul>
+  <details class="metodo-estimativa"><summary>Calorias e proteína: estimativa por porção</summary>
+  <p>${METODO_ESTIMATIVA}</p></details></section>
   <section class="painel detalhe-secao"><h3>Temperos</h3>
   <ul class="temperos">${r.temperos.map((t) => `<li>
     <div class="tempero-topo"><strong>${esc(t.nome)}</strong>
@@ -302,13 +518,26 @@ function detalheReceita(r: Recipe): string {
     <button class="botao claro" data-acao="passo" data-valor="-1" ${passoAtual === 0 ? "disabled" : ""}><span aria-hidden="true">←</span> Anterior</button>
     <button class="botao laranja" data-acao="passo" data-valor="1" ${passoAtual >= r.passos.length - 1 ? "disabled" : ""}>Próximo passo <span aria-hidden="true">→</span></button>
   </div>
-  <div class="cozinhar-extras">
-    <button class="mini-botao grande" data-acao="maos-livres">🎙 Mãos livres</button>
-    <button class="mini-botao grande" data-acao="timer" data-valor="5">⏲ Timer 5 min</button>
-    <button class="mini-botao grande" data-acao="timer" data-valor="10">⏲ Timer 10 min</button>
+  <div class="maos-livres ${maosLivres ? "ativo" : ""}">
+    <div class="maos-livres-cabeca">
+      <strong>🎙 Mãos livres</strong>
+      <button class="botao ${maosLivres ? "claro" : "laranja"}" data-acao="maos-livres" aria-pressed="${maosLivres}">
+        ${maosLivres ? "Desligar" : "Ligar mãos livres"}</button>
+    </div>
+    <p>${maosLivres
+      ? "Ligado: lê cada passo em voz alta e ouve os comandos <strong>“próximo”</strong>, <strong>“anterior”</strong>, <strong>“repetir”</strong> e <strong>“parar”</strong>. A tela fica acesa enquanto você cozinha."
+      : "Lê o passo em voz alta, aceita comandos de voz (próximo, anterior, repetir, parar) e mantém a tela acesa."}</p>
+    ${!suportaLeitura() ? `<p class="maos-aviso">Este navegador não lê em voz alta. Os botões Anterior/Próximo e os timers funcionam normalmente.</p>` : ""}
+    ${!suportaReconhecimento() ? `<p class="maos-aviso">Este navegador não ouve comandos de voz (sem reconhecimento de voz). A leitura em voz alta e os botões continuam funcionando.</p>` : ""}
+    ${maosMensagem ? `<p class="maos-aviso" role="status">${esc(maosMensagem)}</p>` : ""}
+    <div class="cozinhar-extras">
+      <button class="mini-botao grande" data-acao="ouvir-passo" ${suportaLeitura() ? "" : "disabled"}>🔊 Ouvir este passo</button>
+      <button class="mini-botao grande" data-acao="parar-leitura">Parar leitura</button>
+      <button class="mini-botao grande" data-acao="timer" data-valor="5">⏲ Timer 5 min</button>
+      <button class="mini-botao grande" data-acao="timer" data-valor="10">⏲ Timer 10 min</button>
+    </div>
   </div>
-  ${mensagem ? `<p class="aviso" role="status">${esc(mensagem)}</p>` : ""}
-  <p class="nota">Calorias e proteína são estimativas por porção. Confira validade e ponto seguro dos alimentos.</p>
+  <p class="nota">Confira validade e ponto seguro dos alimentos.</p>
   </section>${secaoFeedback()}</article>`;
 }
 
@@ -374,7 +603,7 @@ function telaFavoritas(): string {
     <button class="favoritar ativa" data-acao="favorita" data-valor="${r.id}" aria-pressed="true"
       aria-label="Desfavoritar ${esc(r.titulo)}">♥</button></div>
     <h3>${esc(r.titulo)}</h3>
-    <ul class="meta-pilulas"><li>⏱ ${r.minutos} min</li><li>${esc(r.culinaria)}${r.uf ? ` · ${r.uf}` : ""}</li></ul>
+    <ul class="meta-pilulas"><li>⏱ ${r.minutos} min</li><li>${rotuloDificuldade(r)}</li><li>🍳 ${rotuloPanelas(r)}</li><li>${esc(r.culinaria)}${r.uf ? ` · ${r.uf}` : ""}</li></ul>
     <button class="botao laranja receita-abrir" data-acao="receita" data-valor="${r.id}">Abrir receita <span aria-hidden="true">→</span></button></article>`).join("")}</div>`
     : cardVazio("Nenhuma favorita ainda",
       "Toca no coração de uma receita e ela fica guardada aqui, pra achar rapidinho depois.",
@@ -400,26 +629,156 @@ function telaLista(): string {
   ${mensagem ? `<p class="aviso" role="status">${esc(mensagem)}</p>` : ""}</section>`;
 }
 
+/** Rascunho do perfil: vive só na tela até consentir e salvar. */
+interface RascunhoPerfil {
+  despensa: Set<string>;
+  dieta?: Diet | undefined;
+  restricoes: Set<Restriction>;
+  meta?: number | undefined;
+}
+let rascunhoPerfil: RascunhoPerfil | null = null;
+let consentimentoMarcado = false;
+/** Categorias da despensa abertas, para não fechar a cada toque. */
+const despensaAbertas = new Set<string>();
+
+function rascunhoAtual(): RascunhoPerfil {
+  if (!rascunhoPerfil) {
+    rascunhoPerfil = {
+      despensa: new Set(perfil?.despensa ?? []),
+      dieta: perfil?.dieta,
+      restricoes: new Set(perfil?.restricoes ?? []),
+      meta: perfil?.metaProteinaGramas,
+    };
+  }
+  return rascunhoPerfil;
+}
+
+/**
+ * Perfil e despensa opcionais, com consentimento explícito (LGPD).
+ * Sem consentimento, nada é salvo: o rascunho fica só nesta tela e some
+ * ao fechar. Com perfil salvo, a pessoa vê, edita, exporta e exclui
+ * aqui mesmo — e a despensa só entra na busca quando ela pede.
+ */
+function secaoPerfil(icone: (caminho: string) => string): string {
+  const rascunho = rascunhoAtual();
+  const dietas: [Diet, string][] = [["vegetariano", "🥦 Vegetariano"], ["vegano", "🌱 Vegano"], ["pescetariano", "🐟 Pescetariano"]];
+  const restricoes: [Restriction, string][] = [["sem-gluten", "🌾 Sem glúten"], ["sem-leite", "🥛 Sem leite"], ["sem-lactose", "🧀 Sem lactose"], ["sem-ovo", "🥚 Sem ovo"], ["sem-acucar", "🍬 Sem açúcar"]];
+  const categorias: [string, string][] = [
+    ["geladeira-e-freezer", "Geladeira e freezer"], ["hortifruti", "Hortifruti"],
+    ["despensa", "Despensa"], ["temperos", "Temperos"],
+  ];
+  const dataConsentimento = perfil
+    ? new Date(perfil.consentimentoEm).toLocaleDateString("pt-BR")
+    : "";
+  return `<div class="painel secao-mais perfil">
+  <h3>${icone('<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5"/>')} Perfil e despensa (opcional)</h3>
+  <p>Sem conta e sem cadastro. Se você quiser, o app guarda <strong>só neste navegador</strong>
+  (no armazenamento local do aparelho): os itens que você costuma ter em casa, sua dieta,
+  suas restrições e sua meta de proteína. Serve para aplicar tudo de uma vez quando você
+  tocar em <strong>“Usar minha despensa”</strong> — nunca pré-seleciona nada sozinho ao abrir,
+  e nada disso é enviado para servidor nenhum.</p>
+  <p>Isso é dado pessoal guardado com o seu <strong>consentimento</strong>, como pede a LGPD.
+  Você pode ver, editar, exportar e excluir tudo aqui nesta seção, a qualquer hora,
+  sem precisar pedir para ninguém.</p>
+  ${perfil ? `<p class="perfil-estado" role="status">✓ Perfil salvo neste navegador desde ${dataConsentimento},
+    com ${perfil.despensa.length} ${perfil.despensa.length === 1 ? "item" : "itens"} na despensa.</p>
+  <div class="lista-acoes perfil-acoes">
+    <button class="botao laranja" data-acao="usar-despensa">Usar minha despensa</button>
+    <button class="botao claro" data-acao="exportar-dados">Exportar meus dados (JSON)</button>
+  </div>` : `<p class="perfil-estado">Nenhum perfil salvo. Monte o rascunho abaixo: ele fica só nesta tela e <strong>nada é gravado</strong> até você consentir e salvar.</p>`}
+  <div class="grupo"><h3>Sua despensa</h3>
+  ${rascunho.despensa.size ? `<div class="resumo-chips perfil-despensa-chips">${[...rascunho.despensa].map((id) =>
+    `<button class="resumo-chip" data-acao="perfil-despensa" data-valor="${id}" aria-label="Tirar ${esc(nomeIngrediente(id))} da despensa">${esc(nomeIngrediente(id))} <span aria-hidden="true">×</span></button>`).join("")}</div>`
+    : `<p class="nota">Nenhum item marcado ainda. Abra uma categoria e marque o que você costuma ter.</p>`}
+  ${categorias.map(([categoria, rotulo]) => `<details class="despensa-categoria" data-categoria="${categoria}" ${despensaAbertas.has(categoria) ? "open" : ""}>
+    <summary>${rotulo}</summary>
+    <div class="chips">${INGREDIENTES.filter((i) => i.categoria === categoria)
+      .map((i) => chip("perfil-despensa", i.id, i.nome, rascunho.despensa.has(i.id))).join("")}</div>
+  </details>`).join("")}</div>
+  <div class="grupo"><h3>Dieta</h3><div class="chips">${dietas.map(([id, r]) =>
+    chip("perfil-dieta", id, r, rascunho.dieta === id)).join("")}</div></div>
+  <div class="grupo"><h3>Restrições</h3><div class="chips">${restricoes.map(([id, r]) =>
+    chip("perfil-restricao", id, r, rascunho.restricoes.has(id))).join("")}</div></div>
+  <label class="campo"><span>Meta de proteína por refeição, em gramas (opcional)</span>
+  <input id="perfil-meta" type="number" min="0" inputmode="numeric" placeholder="Ex.: 30" value="${rascunho.meta ?? ""}" /></label>
+  ${perfil ? `<div class="lista-acoes perfil-acoes">
+      <button class="botao" data-acao="perfil-salvar">Salvar alterações</button>
+      <button class="botao claro" data-acao="copiar-dados">Copiar dados (JSON)</button>
+    </div>
+    <button class="botao claro perfil-excluir" data-acao="perfil-excluir">Excluir meu perfil</button>`
+  : `<label class="consentimento">
+      <input type="checkbox" id="perfil-consentimento" ${consentimentoMarcado ? "checked" : ""} />
+      <span>Eu consinto em guardar minha despensa, dieta, restrições e meta de proteína
+      <strong>somente neste navegador</strong>, para aplicar quando eu pedir.
+      Sei que posso exportar e excluir quando quiser, aqui nesta seção.</span></label>
+    <button class="botao laranja perfil-salvar" data-acao="perfil-salvar" ${consentimentoMarcado ? "" : "disabled"}>
+      Consentir e salvar meu perfil</button>
+    ${consentimentoMarcado ? "" : `<p class="nota">Marque o consentimento acima para liberar o salvamento. Sem ele, nada é gravado.</p>`}`}
+  ${perfilMensagem ? `<p class="aviso" role="status">${esc(perfilMensagem)}</p>` : ""}
+  </div>`;
+}
+
+/**
+ * Cardápio da semana de verdade: seg–dom com variedade, troca por dia
+ * com alternativas e lista de compras agregada para a aba Lista.
+ */
+function secaoSemana(icone: (caminho: string) => string): string {
+  const temSemana = semana.dias.some(Boolean);
+  return `<div class="painel secao-mais">
+  <h3>${icone('<rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>')} Cardápio da semana</h3>
+  <p>Uma receita por dia, de segunda a domingo, variando ingrediente principal e culinária
+  para não repetir o mesmo prato em dias seguidos.${perfil ? " Respeita a dieta e as restrições do seu perfil." : ""}</p>
+  ${temSemana ? `<ol class="semana-dias">${semana.dias.map((id, dia) => {
+    const receita = RECEITAS.find((r) => r.id === id);
+    if (!receita) return `<li class="semana-dia livre"><span class="semana-dia-nome">${DIAS_SEMANA[dia]}</span>
+      <p>Dia livre — sem receita.</p></li>`;
+    return `<li class="semana-dia">
+      <span class="semana-dia-nome">${DIAS_SEMANA[dia]}</span>
+      <button class="semana-receita" data-acao="receita" data-valor="${receita.id}">${esc(receita.titulo)}</button>
+      <ul class="meta-pilulas"><li>⏱ ${receita.minutos} min</li><li>${rotuloDificuldade(receita)}</li>
+      <li>🍳 ${rotuloPanelas(receita)}</li><li>${esc(receita.culinaria)}</li></ul>
+      <button class="mini-botao" data-acao="semana-trocar" data-valor="${dia}" aria-expanded="${trocandoDia === dia}">
+        ${trocandoDia === dia ? "Fechar alternativas" : "Trocar receita"}</button>
+      ${trocandoDia === dia ? `<div class="semana-alternativas">
+        <p>Alternativas para ${DIAS_SEMANA[dia]!.toLowerCase()}, combinando com os dias vizinhos:</p>
+        ${alternativasDoDia(RECEITAS, semana, dia, {
+          aceita: (r) => respeitaDieta(r, perfil?.dieta) && respeitaRestricoes(r, perfil?.restricoes ?? []),
+        }).map((alternativa) => `<button class="semana-alternativa" data-acao="semana-escolher" data-valor="${dia}:${alternativa.id}">
+          <strong>${esc(alternativa.titulo)}</strong>
+          <small>⏱ ${alternativa.minutos} min · ${rotuloDificuldade(alternativa)} · ${esc(alternativa.culinaria)}</small>
+        </button>`).join("")}
+      </div>` : ""}
+    </li>`;
+  }).join("")}</ol>
+  <div class="lista-acoes semana-acoes">
+    <button class="botao laranja" data-acao="semana-lista">Gerar lista de compras da semana</button>
+    <button class="botao claro" data-acao="semana">Refazer semana</button>
+  </div>`
+  : `<button class="botao" data-acao="semana">Gerar meu cardápio da semana</button>`}
+  ${semanaMensagem ? `<p class="aviso" role="status">${esc(semanaMensagem)}</p>` : ""}
+  </div>`;
+}
+
 function telaMais(): string {
   // Ordem e textos dos prints: Sobre e licenças primeiro, depois o resto.
   const icone = (caminho: string) =>
     `<svg class="secao-icone" viewBox="0 0 24 24" aria-hidden="true">${caminho}</svg>`;
   return `<section class="resultados">
-  ${paginaCabeca("Mais", "Sobre e licenças, acessibilidade, seu perfil opcional, teste com pessoas de verdade e o cardápio da semana.")}
+  ${paginaCabeca("Mais", "Sobre e licenças, seu perfil opcional, acessibilidade, cardápio da semana e teste com pessoas de verdade.")}
   <div class="painel secao-mais sobre">
   <h3>${icone('<circle cx="12" cy="12" r="9"/><path d="M15.5 9.5A4.2 4.2 0 1 0 15.5 14.5"/>')} Sobre e licenças</h3>
   <p class="sobre-autoria"><strong>© 2026 Larissa Carvalho. Dá pra Fazer.</strong></p>
   <p>O projeto, os textos e as receitas originais são de autoria de <strong>Larissa Carvalho</strong>.</p>
   <p><strong>Código:</strong> licença MIT. <strong>Textos, receitas e documentação originais:</strong> CC BY 4.0, com atribuição à autora.</p>
   <p>Fotos, bibliotecas e outros materiais de terceiros não são declarados como dela: eles mantêm os créditos, avisos e licenças próprios, separados das licenças acima.</p></div>
+  ${secaoPerfil(icone)}
   ${secaoFeedback()}
-  <div class="painel secao-mais"><h3>${icone('<circle cx="12" cy="5" r="2"/><path d="M4 10h16M12 10v5M12 15l-3 6M12 15l3 6"/>')} Acessibilidade</h3><div class="chips">
-  <button class="botao claro" data-acao="fonte-grande">Fonte grande</button>
-  <button class="botao claro" data-acao="contraste">Alto contraste</button></div></div>
-  <div class="painel secao-mais"><h3>${icone('<rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>')} Cardápio da semana</h3>
-  <p>Uma sugestão simples com receitas da base, sem cobrança nesta versão.</p>
-  <button class="botao" data-acao="semana">Sugerir minha semana</button>
-  ${semana.length ? `<ol class="semana">${semana.map((id) => `<li>${esc(RECEITAS.find((r) => r.id === id)?.titulo ?? id)}</li>`).join("")}</ol>` : ""}</div>
+  <div class="painel secao-mais"><h3>${icone('<circle cx="12" cy="5" r="2"/><path d="M4 10h16M12 10v5M12 15l-3 6M12 15l3 6"/>')} Acessibilidade</h3>
+  <p>Fonte grande e alto contraste ficam salvos neste navegador e voltam sozinhos quando você abrir o app de novo. Animações respeitam a preferência de movimento reduzido do aparelho.</p>
+  <div class="chips">
+  <button class="botao ${preferencias.fonteGrande ? "" : "claro"}" data-acao="fonte-grande" aria-pressed="${preferencias.fonteGrande}">Fonte grande ${preferencias.fonteGrande ? "✓" : ""}</button>
+  <button class="botao ${preferencias.altoContraste ? "" : "claro"}" data-acao="contraste" aria-pressed="${preferencias.altoContraste}">Alto contraste ${preferencias.altoContraste ? "✓" : ""}</button></div></div>
+  ${secaoSemana(icone)}
   <div class="painel secao-mais"><h3>${icone('<circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5M16 5.4a3.2 3.2 0 0 1 0 5.9M17.8 15.3c1.7.7 2.7 2.2 3.1 4.7"/>')} Teste com pessoas</h3>
   <p>Tarefa: chegar em casa com 5 itens e achar uma receita. Registre tempo, onde travou e se cozinharia.</p>
   <div class="selecoes">
@@ -427,14 +786,32 @@ function telaMais(): string {
   <label class="campo"><span>Nota de 1 a 5</span><input id="val-nota" type="number" min="1" max="5" inputmode="numeric" /></label></div>
   <label class="campo"><span>Onde travou</span><input id="val-travou" type="text" /></label>
   <button class="botao" data-acao="validacao">Salvar sessão de teste</button>
-  <p class="nota">${validacoes.length} sessão(ões) registrada(s) neste aparelho.</p></div>
+  <p class="nota">${validacoes.length} sessão(ões) registrada(s) neste aparelho.</p>
+  <div class="lista-acoes validacao-acoes">
+    <button class="botao claro" data-acao="validacao-copiar">Copiar resultado</button>
+    <button class="botao claro" data-acao="validacao-baixar">Baixar arquivo</button>
+    <button class="botao claro" data-acao="validacao-compartilhar">Compartilhar resultado</button>
+  </div>
+  ${validacaoMensagem ? `<p class="aviso" role="status">${esc(validacaoMensagem)}</p>` : ""}</div>
   <div class="painel secao-mais"><h3>${icone('<path d="M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3Z"/><path d="m9 12 2 2 4-4.5"/>')} Privacidade</h3>
-  <p>Sem cadastro e sem conta: favoritos, lista e testes ficam só neste navegador.
+  <p>Sem cadastro e sem conta: favoritos, lista, cardápio, preferências, testes e — só com o seu
+  consentimento — o perfil ficam só neste navegador.
   Para saber se o app está ajudando, medimos apenas contagens de uso — visitas, quantos
   ingredientes foram marcados (nunca quais), chegada aos resultados, abertura de receita,
   favoritar, pôr na lista e feedback — sem nome, e-mail ou texto livre.
   O feedback só sai daqui se você abrir o GitHub ou copiar o texto, sempre vendo antes o que vai.</p>
-  <button class="botao claro" data-acao="apagar-dados">Apagar dados salvos</button></div>
+  <div class="lista-acoes">
+    <button class="botao claro" data-acao="exportar-dados">Exportar meus dados (JSON)</button>
+    <button class="botao claro" data-acao="copiar-dados">Copiar dados (JSON)</button>
+  </div>
+  ${confirmarApagar ? `<div class="apagar-confirmacao" role="group" aria-label="Confirmar apagar dados">
+    <p><strong>Apagar tudo deste navegador?</strong> Favoritas, lista, cardápio, perfil,
+    preferências de acessibilidade e sessões de teste. Não dá para desfazer.</p>
+    <div class="lista-acoes">
+      <button class="botao laranja" data-acao="apagar-dados">Sim, apagar tudo</button>
+      <button class="botao claro" data-acao="apagar-cancelar">Cancelar</button>
+    </div></div>`
+  : `<button class="botao claro apagar-dados" data-acao="apagar-pedir">Apagar dados salvos</button>`}</div>
   ${mensagem ? `<p class="aviso" role="status">${esc(mensagem)}</p>` : ""}</section>`;
 }
 
@@ -485,29 +862,98 @@ function renderizar(): void {
       const item = selecionados.get(campo.dataset.vencer!);
       if (item) item.usarPrimeiro = campo.checked;
     }));
+  // Perfil: consentimento e meta vivem no rascunho até salvar de verdade.
+  document.querySelector<HTMLInputElement>("#perfil-consentimento")?.addEventListener("change", (evento) => {
+    consentimentoMarcado = (evento.target as HTMLInputElement).checked;
+    renderizar();
+  });
+  document.querySelector<HTMLInputElement>("#perfil-meta")?.addEventListener("change", (evento) => {
+    const valor = (evento.target as HTMLInputElement).value;
+    rascunhoAtual().meta = valor ? Number(valor) : undefined;
+  });
+  document.querySelectorAll<HTMLDetailsElement>(".despensa-categoria").forEach((detalhe) =>
+    detalhe.addEventListener("toggle", () => {
+      const categoria = detalhe.dataset.categoria!;
+      if (detalhe.open) despensaAbertas.add(categoria);
+      else despensaAbertas.delete(categoria);
+    }));
 }
 
-/** Entrada por voz com confirmação: reconhece, mostra e só aplica se confirmar. */
+/**
+ * Entrada por voz com confirmação dentro do app: reconhece, mostra os
+ * itens entendidos num card e só marca se a pessoa tocar em "Marcar".
+ * Sem suporte no navegador, avisa com clareza e não finge que ouviu.
+ */
 function ouvirIngredientes(): void {
-  const Reconhecimento = (window as unknown as { webkitSpeechRecognition?: new () => {
-    lang: string; start(): void; onresult: ((e: { results: { [i: number]: { [j: number]: { transcript: string } } } }) => void) | null;
-    onerror: (() => void) | null;
-  } }).webkitSpeechRecognition;
-  if (!Reconhecimento) { mensagem = "Este navegador não suporta voz aqui. Use os chips ou a busca."; renderizar(); return; }
-  const reconhecimento = new Reconhecimento();
+  const Construtor = construtorReconhecimento();
+  if (!Construtor) {
+    vozMensagem = "Este navegador não suporta falar itens (sem reconhecimento de voz). Use a busca ou os chips — o resto funciona igual.";
+    renderizar();
+    return;
+  }
+  const reconhecimento = new Construtor();
   reconhecimento.lang = "pt-BR";
+  reconhecimento.continuous = false;
+  reconhecimento.interimResults = false;
+  vozMensagem = "Ouvindo… fala os itens que você tem em casa.";
+  renderizar();
   reconhecimento.onresult = (evento) => {
-    const texto = normalizarTexto(evento.results[0]![0]!.transcript);
-    const achados = INGREDIENTES.filter((i) => texto.includes(normalizarTexto(i.nome)) ||
-      (i.sinonimos ?? []).some((s) => texto.includes(normalizarTexto(s))));
-    if (achados.length && confirm(`Entendi: ${achados.map((i) => i.nome).join(", ")}. Marcar esses itens?`)) {
-      achados.forEach((i) => selecionados.set(i.id, { ingredienteId: i.id }));
-      mensagem = "Itens da voz marcados depois da sua confirmação.";
-    } else mensagem = "Não confirmei nenhum item da voz. Tente de novo ou use a busca.";
+    const frase = evento.results[0]?.[0]?.transcript ?? "";
+    const achados = itensDaFala(frase, INGREDIENTES);
+    if (achados.length) {
+      vozItens = achados;
+      vozMensagem = "";
+    } else {
+      vozItens = null;
+      vozMensagem = `Ouvi “${frase}”, mas não reconheci nenhum item do catálogo. Tenta de novo ou usa a busca.`;
+    }
     renderizar();
   };
-  reconhecimento.onerror = () => { mensagem = "Não consegui ouvir. Confira a permissão do microfone ou use a busca."; renderizar(); };
-  reconhecimento.start();
+  reconhecimento.onerror = (evento) => {
+    vozMensagem = evento.error === "not-allowed"
+      ? "Microfone não autorizado neste navegador. Libera a permissão ou usa a busca e os chips."
+      : "Não consegui ouvir. Confira a permissão do microfone ou use a busca.";
+    renderizar();
+  };
+  reconhecimento.onend = null;
+  try { reconhecimento.start(); } catch { /* permissão pendente */ }
+}
+
+/** Abre uma receita e reflete no link (#receita=<id>) para compartilhar. */
+function abrirReceita(receita: Recipe | undefined): void {
+  if (!receita) return;
+  pararMaosLivres();
+  maosMensagem = "";
+  receitaAberta = receita;
+  passoAtual = 0;
+  porcoesDetalhe = null;
+  history.replaceState(null, "", hashDaReceita(receita.id));
+  registrarEvento("abriu_receita");
+}
+
+/** Fecha a receita, para a voz e limpa o hash do link. */
+function fecharReceita(): void {
+  pararMaosLivres();
+  receitaAberta = undefined;
+  history.replaceState(null, "", `${location.pathname}${location.search}`);
+}
+
+/** Link direto e compartilhável da receita aberta. */
+function linkDaReceita(r: Recipe): string {
+  return `${location.origin}${location.pathname}${hashDaReceita(r.id)}`;
+}
+
+/** JSON com tudo que está salvo neste navegador, para exportar (LGPD). */
+function jsonExportacao(): string {
+  return JSON.stringify(pacoteExportacao({
+    perfil,
+    favoritas: [...favoritas],
+    lista: listaCompras,
+    semana,
+    preferencias,
+    validacoes,
+    exportadoEm: new Date().toISOString(),
+  }), null, 2);
 }
 
 app.addEventListener("click", (evento) => {
@@ -516,7 +962,8 @@ app.addEventListener("click", (evento) => {
   const acao = alvo.dataset.acao!;
   const valor = alvo.dataset.valor ?? "";
   mensagem = "";
-  if (acao === "aba") { aba = valor as Aba; receitaAberta = undefined; }
+  let falarAposRender = false;
+  if (acao === "aba") { fecharReceita(); aba = valor as Aba; }
   if (acao === "ingrediente") selecionados.has(valor) ? selecionados.delete(valor) : selecionados.set(valor, { ingredienteId: valor });
   if (acao === "limpar") selecionados.clear();
   if (acao === "avancar" && etapa === 1 && !selecionados.size) mensagem = "Marca pelo menos 1 item pra continuar.";
@@ -530,15 +977,35 @@ app.addEventListener("click", (evento) => {
   if (acao === "refeicao") filtros.refeicao = filtros.refeicao === valor ? undefined : valor as Meal;
   if (acao === "tempo") filtros.minutosMaximos = filtros.minutosMaximos === Number(valor) ? undefined : Number(valor);
   if (acao === "panela") filtros.umaPanelaSo = !filtros.umaPanelaSo;
-  if (acao === "surpresa") { const opcoes = RECEITAS.filter((r) => selecionados.has(r.principalId)); receitaAberta = opcoes[Math.floor(Math.random() * opcoes.length)]; passoAtual = 0; }
+  if (acao === "surpresa") {
+    const opcoes = RECEITAS.filter((r) => selecionados.has(r.principalId));
+    abrirReceita(opcoes[Math.floor(Math.random() * opcoes.length)]);
+  }
   if (acao === "dieta") filtros.dieta = filtros.dieta === valor ? undefined : valor as Diet;
   if (acao === "restricao") {
     const restricao = valor as Restriction;
     filtros.restricoes = filtros.restricoes.includes(restricao) ? filtros.restricoes.filter((r) => r !== restricao) : [...filtros.restricoes, restricao];
   }
   if (acao === "fitness") filtros.fitness = filtros.fitness === valor ? undefined : valor as FitnessGoal;
-  if (acao === "receita") { receitaAberta = RECEITAS.find((r) => r.id === valor); passoAtual = 0; if (receitaAberta) registrarEvento("abriu_receita"); }
-  if (acao === "fechar-receita") receitaAberta = undefined;
+  if (acao === "receita") abrirReceita(RECEITAS.find((r) => r.id === valor));
+  if (acao === "fechar-receita") fecharReceita();
+  if (acao === "porcoes" && receitaAberta) {
+    porcoesDetalhe = Math.max(1, Math.min(6, (porcoesDetalhe ?? receitaAberta.porcoes) + Number(valor)));
+  }
+  if (acao === "compartilhar-receita" && receitaAberta) {
+    const receita = receitaAberta;
+    void compartilharTexto(receita.titulo, `Olha essa receita do Dá pra Fazer: ${receita.titulo}`, linkDaReceita(receita))
+      .then((retorno) => { mensagem = retorno; renderizar(); });
+    return;
+  }
+  if (acao === "copiar-link-receita" && receitaAberta) {
+    const link = linkDaReceita(receitaAberta);
+    void copiarTexto(link).then((copiou) => {
+      mensagem = copiou ? `Link copiado: ${link}` : `Não consegui copiar. O link é: ${link}`;
+      renderizar();
+    });
+    return;
+  }
   if (acao === "favorita") {
     const adicionando = !favoritas.has(valor);
     adicionando ? favoritas.add(valor) : favoritas.delete(valor);
@@ -552,17 +1019,169 @@ app.addEventListener("click", (evento) => {
     else if (!item) mensagem = "Escreve o item antes de adicionar.";
   }
   if (acao === "remover-lista") { listaCompras.splice(Number(valor), 1); salvar("dpf-lista", listaCompras); }
-  if (acao === "copiar-lista") { void navigator.clipboard?.writeText(listaCompras.join("\n")); mensagem = "Lista copiada."; }
-  if (acao === "passo" && receitaAberta) passoAtual = Math.max(0, Math.min(receitaAberta.passos.length - 1, passoAtual + Number(valor)));
-  if (acao === "timer") { const minutos = Number(valor); mensagem = `Timer de ${minutos} minutos iniciado.`; timers.push(window.setTimeout(() => alert(`Timer de ${minutos} minutos terminou.`), minutos * 60_000)); }
-  if (acao === "maos-livres") { mensagem = "Mãos livres: use Anterior e Próximo; comandos de voz dependem do microfone e do navegador."; void (navigator as Navigator & { wakeLock?: { request(t: string): Promise<unknown> } }).wakeLock?.request("screen").catch(() => undefined); }
+  if (acao === "copiar-lista") {
+    void copiarTexto(listaCompras.join("\n")).then((copiou) => {
+      mensagem = copiou ? "Lista copiada." : "Não consegui copiar neste navegador.";
+      renderizar();
+    });
+    return;
+  }
+  if (acao === "passo" && receitaAberta) {
+    passoAtual = Math.max(0, Math.min(receitaAberta.passos.length - 1, passoAtual + Number(valor)));
+    falarAposRender = maosLivres;
+  }
+  if (acao === "timer") {
+    const minutos = Number(valor);
+    mensagem = `Timer de ${minutos} minutos iniciado.`;
+    timers.push(window.setTimeout(() => {
+      if (maosLivres && suportaLeitura()) {
+        const fala = new SpeechSynthesisUtterance(`Timer de ${minutos} minutos terminou.`);
+        fala.lang = "pt-BR";
+        window.speechSynthesis.speak(fala);
+      } else alert(`Timer de ${minutos} minutos terminou.`);
+    }, minutos * 60_000));
+  }
+  if (acao === "maos-livres") {
+    if (maosLivres) { pararMaosLivres(); maosMensagem = "Mãos livres desligado. Leitura e comandos pararam."; }
+    else iniciarMaosLivres();
+  }
+  if (acao === "ouvir-passo") falarPasso();
+  if (acao === "parar-leitura" && suportaLeitura()) window.speechSynthesis.cancel();
   if (acao === "voz") { ouvirIngredientes(); return; }
-  if (acao === "fonte-grande") document.body.classList.toggle("fonte-grande");
-  if (acao === "contraste") document.body.classList.toggle("alto-contraste");
-  if (acao === "semana") { semana = RECEITAS.filter((r) => r.refeicoes.includes("almoco")).slice(0, 7).map((r) => r.id); salvar("dpf-semana", semana); }
+  if (acao === "voz-marcar" && vozItens) {
+    vozItens.forEach((id) => selecionados.set(id, { ingredienteId: id }));
+    vozMensagem = "Itens da voz marcados depois da sua confirmação.";
+    vozItens = null;
+  }
+  if (acao === "voz-cancelar") { vozItens = null; vozMensagem = "Nada foi marcado. Você pode falar de novo ou usar a busca."; }
+  // Perfil e despensa: só salvam com consentimento; só aplicam a pedido.
+  if (acao === "perfil-despensa") {
+    const rascunho = rascunhoAtual();
+    rascunho.despensa.has(valor) ? rascunho.despensa.delete(valor) : rascunho.despensa.add(valor);
+  }
+  if (acao === "perfil-dieta") {
+    const rascunho = rascunhoAtual();
+    rascunho.dieta = rascunho.dieta === valor ? undefined : valor as Diet;
+  }
+  if (acao === "perfil-restricao") {
+    const rascunho = rascunhoAtual();
+    const restricao = valor as Restriction;
+    rascunho.restricoes.has(restricao) ? rascunho.restricoes.delete(restricao) : rascunho.restricoes.add(restricao);
+  }
+  if (acao === "perfil-salvar") {
+    if (!perfil && !consentimentoMarcado) {
+      perfilMensagem = "Sem o consentimento marcado, nada é salvo. Marque a caixa acima se quiser guardar o perfil neste navegador.";
+    } else {
+      const rascunho = rascunhoAtual();
+      const metaCampo = document.querySelector<HTMLInputElement>("#perfil-meta")?.value;
+      if (metaCampo !== undefined) rascunho.meta = metaCampo ? Number(metaCampo) : undefined;
+      perfil = {
+        consentimentoEm: perfil?.consentimentoEm ?? new Date().toISOString(),
+        despensa: [...rascunho.despensa],
+        restricoes: [...rascunho.restricoes],
+        ...(rascunho.dieta ? { dieta: rascunho.dieta } : {}),
+        ...(rascunho.meta ? { metaProteinaGramas: rascunho.meta } : {}),
+      };
+      salvar("dpf-perfil", perfil);
+      perfilMensagem = "Perfil salvo só neste navegador. Ele só entra na busca quando você tocar em “Usar minha despensa”.";
+    }
+  }
+  if (acao === "perfil-excluir") {
+    localStorage.removeItem("dpf-perfil");
+    perfil = undefined;
+    rascunhoPerfil = null;
+    consentimentoMarcado = false;
+    perfilMensagem = "Perfil excluído deste navegador. Nada ficou guardado.";
+  }
+  if (acao === "usar-despensa" && perfil) {
+    selecionados.clear();
+    perfil.despensa
+      .filter((id) => INGREDIENTE_POR_ID.has(id))
+      .forEach((id) => selecionados.set(id, { ingredienteId: id }));
+    filtros.dieta = perfil.dieta;
+    filtros.restricoes = [...perfil.restricoes];
+    filtros.metaProteinaGramas = perfil.metaProteinaGramas;
+    fecharReceita();
+    aba = "receitas";
+    etapa = 1;
+    mensagem = "Despensa aplicada porque você pediu. Confere os itens e ajusta o que mudou hoje.";
+  }
+  if (acao === "exportar-dados") {
+    baixarArquivo("da-pra-fazer-meus-dados.json", jsonExportacao());
+    perfilMensagem = "Arquivo com seus dados baixado (JSON).";
+    mensagem = perfilMensagem;
+  }
+  if (acao === "copiar-dados") {
+    void copiarTexto(jsonExportacao()).then((copiou) => {
+      perfilMensagem = copiou ? "Dados copiados em JSON. É só colar onde quiser guardar." : "Não consegui copiar neste navegador. Usa o botão de baixar.";
+      mensagem = perfilMensagem;
+      renderizar();
+    });
+    return;
+  }
+  if (acao === "fonte-grande" || acao === "contraste") {
+    if (acao === "fonte-grande") preferencias.fonteGrande = !preferencias.fonteGrande;
+    else preferencias.altoContraste = !preferencias.altoContraste;
+    salvar("dpf-preferencias", preferencias);
+    aplicarPreferencias();
+  }
+  if (acao === "semana") {
+    semana = gerarSemana(RECEITAS, {
+      semente: Math.floor(Math.random() * 100_000),
+      aceita: (r) => respeitaDieta(r, perfil?.dieta) && respeitaRestricoes(r, perfil?.restricoes ?? []),
+    });
+    salvar("dpf-semana", semana);
+    trocandoDia = null;
+    semanaMensagem = "Cardápio gerado com variedade para os 7 dias. Dá para trocar qualquer dia.";
+  }
+  if (acao === "semana-trocar") trocandoDia = trocandoDia === Number(valor) ? null : Number(valor);
+  if (acao === "semana-escolher") {
+    const [dia, id] = valor.split(":");
+    if (dia !== undefined && id && RECEITAS.some((r) => r.id === id)) {
+      semana.dias[Number(dia)] = id;
+      salvar("dpf-semana", semana);
+      semanaMensagem = `${DIAS_SEMANA[Number(dia)]} atualizado.`;
+    }
+    trocandoDia = null;
+  }
+  if (acao === "semana-lista") {
+    const receitasSemana = semana.dias
+      .map((id) => RECEITAS.find((r) => r.id === id))
+      .filter((r): r is Recipe => Boolean(r));
+    const novos = listaDaSemana(receitasSemana, nomeIngrediente, listaCompras);
+    if (novos.length) {
+      listaCompras = [...listaCompras, ...novos];
+      salvar("dpf-lista", listaCompras);
+      semanaMensagem = `${novos.length} ${novos.length === 1 ? "item entrou" : "itens entraram"} na aba Lista, já somados e sem duplicar o que estava lá.`;
+    } else {
+      semanaMensagem = "Tudo da semana já estava na sua lista — nada foi duplicado.";
+    }
+  }
   if (acao === "validacao") {
-    validacoes.push({ tempo: document.querySelector<HTMLInputElement>("#val-tempo")?.value, travou: document.querySelector<HTMLInputElement>("#val-travou")?.value, nota: document.querySelector<HTMLInputElement>("#val-nota")?.value });
-    salvar("dpf-validacoes", validacoes); mensagem = "Sessão de teste salva neste aparelho.";
+    validacoes.push({
+      tempo: document.querySelector<HTMLInputElement>("#val-tempo")?.value,
+      travou: document.querySelector<HTMLInputElement>("#val-travou")?.value,
+      nota: document.querySelector<HTMLInputElement>("#val-nota")?.value,
+      quando: new Date().toLocaleString("pt-BR"),
+    });
+    salvar("dpf-validacoes", validacoes);
+    validacaoMensagem = "Sessão de teste salva neste aparelho. Dá para copiar, baixar ou compartilhar o resultado abaixo.";
+  }
+  if (acao === "validacao-copiar") {
+    void copiarTexto(textoValidacoes(validacoes)).then((copiou) => {
+      validacaoMensagem = copiou ? "Resultado do teste copiado." : "Não consegui copiar neste navegador. Usa o botão de baixar.";
+      renderizar();
+    });
+    return;
+  }
+  if (acao === "validacao-baixar") {
+    baixarArquivo("da-pra-fazer-teste-validacao.txt", textoValidacoes(validacoes), "text/plain");
+    validacaoMensagem = "Arquivo com o resultado do teste baixado.";
+  }
+  if (acao === "validacao-compartilhar") {
+    void compartilharTexto("Dá pra Fazer — teste de validação", textoValidacoes(validacoes))
+      .then((retorno) => { validacaoMensagem = retorno; renderizar(); });
+    return;
   }
   if (acao === "feedback-tipo") feedbackTipo = feedbackTipo === valor ? "" : valor;
   if (acao === "feedback-github") registrarEvento("feedback", { tipo: feedbackTipo || "geral", canal: "github" });
@@ -571,7 +1190,27 @@ app.addEventListener("click", (evento) => {
     feedbackMensagem = "Texto do feedback copiado. É só colar onde quiser enviar.";
     registrarEvento("feedback", { tipo: feedbackTipo || "geral", canal: "copiar" });
   }
-  if (acao === "apagar-dados") { ["dpf-favoritas", "dpf-lista", "dpf-validacoes", "dpf-semana"].forEach((c) => localStorage.removeItem(c)); favoritas.clear(); listaCompras = []; validacoes = []; semana = []; mensagem = "Dados salvos apagados deste navegador."; }
+  if (acao === "apagar-pedir") confirmarApagar = true;
+  if (acao === "apagar-cancelar") confirmarApagar = false;
+  if (acao === "apagar-dados") {
+    pararMaosLivres();
+    ["dpf-favoritas", "dpf-lista", "dpf-validacoes", "dpf-semana", "dpf-perfil", "dpf-preferencias"]
+      .forEach((chave) => localStorage.removeItem(chave));
+    favoritas.clear();
+    listaCompras = [];
+    validacoes = [];
+    semana = { versao: 2, dias: Array.from({ length: 7 }, () => null) };
+    perfil = undefined;
+    rascunhoPerfil = null;
+    consentimentoMarcado = false;
+    preferencias = { fonteGrande: false, altoContraste: false };
+    aplicarPreferencias();
+    confirmarApagar = false;
+    perfilMensagem = "";
+    semanaMensagem = "";
+    validacaoMensagem = "";
+    mensagem = "Tudo apagado deste navegador: favoritas, lista, cardápio, perfil, preferências e testes.";
+  }
   const culinaria = document.querySelector<HTMLSelectElement>("#culinaria")?.value;
   const uf = document.querySelector<HTMLSelectElement>("#uf")?.value;
   const meta = document.querySelector<HTMLInputElement>("#meta-proteina")?.value;
@@ -579,7 +1218,30 @@ app.addEventListener("click", (evento) => {
   if (uf !== undefined) filtros.uf = uf || undefined;
   if (meta !== undefined) filtros.metaProteinaGramas = meta ? Number(meta) : undefined;
   renderizar();
+  if (falarAposRender) falarPasso();
 });
+
+/**
+ * Link direto de receita (#receita=<id>): abre no detalhe ao carregar e
+ * quando o hash muda (link compartilhado colado na barra de endereço).
+ */
+function sincronizarComHash(): void {
+  const id = idDaHash(location.hash);
+  if (id && receitaAberta?.id !== id) {
+    const receita = RECEITAS.find((r) => r.id === id);
+    if (receita) {
+      pararMaosLivres();
+      receitaAberta = receita;
+      passoAtual = 0;
+      porcoesDetalhe = null;
+    }
+  } else if (!id && receitaAberta) {
+    pararMaosLivres();
+    receitaAberta = undefined;
+  }
+}
+sincronizarComHash();
+window.addEventListener("hashchange", () => { sincronizarComHash(); renderizar(); });
 
 renderizar();
 

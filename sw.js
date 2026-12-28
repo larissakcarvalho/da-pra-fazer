@@ -6,22 +6,51 @@
  * - Imagens e ícones próprios: cache primeiro, atualizando em segundo plano.
  * - Nada de terceiros (fontes, analytics) é interceptado.
  * Ao publicar uma versão nova, incremente VERSAO para limpar caches antigos.
+ *
+ * O SHELL é o mínimo para o app abrir offline já na segunda visita: página,
+ * estilos, todos os módulos JS que o index.html carrega (sem eles a página
+ * abre vazia offline), a foto adulta da tela inicial e os ícones.
+ * As fotos de categoria (assets/receitas/*.webp, 20 arquivos, ~1,7 MB no
+ * total) NÃO são pré-cacheadas de propósito: pesariam na instalação de quem
+ * está no 4G para mostrar categorias que talvez nem abra. Elas entram no
+ * cache em uso, pela regra de imagens abaixo — categoria vista uma vez
+ * continua visível offline. O og.png também fica fora: só serve para
+ * compartilhamento, nunca aparece dentro do app.
  */
-const VERSAO = "dpf-v1";
+const VERSAO = "dpf-v2";
 const SHELL = [
   "./",
   "./index.html",
   "./styles.css",
   "./manifest.webmanifest",
+  "./src/main.js",
+  "./src/types.js",
+  "./src/data/detalhes-receitas.js",
+  "./src/data/ingredients.js",
+  "./src/data/recipes.js",
+  "./src/lib/analytics.js",
+  "./src/lib/interface.js",
+  "./src/lib/matching.js",
+  "./src/lib/recipe-image.js",
   "./assets/logo.svg",
-  "./assets/ingredientes.svg",
+  "./assets/ingredientes.jpg",
   "./assets/icon-192.png",
   "./assets/icon-512.png",
+  "./assets/icon-maskable-512.png",
+  "./assets/apple-touch-icon.png",
 ];
 
 self.addEventListener("install", (evento) => {
   evento.waitUntil(
-    caches.open(VERSAO).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()),
+    caches
+      .open(VERSAO)
+      // Um arquivo faltando (renomeado, removido) não pode derrubar a
+      // instalação inteira: cada item entra sozinho e quem falhar fica
+      // de fora, para ser buscado na rede quando for pedido. Foi assim
+      // que o offline quebrou antes, com cache.addAll e um .svg que
+      // não existia mais.
+      .then((cache) => Promise.allSettled(SHELL.map((url) => cache.add(url))))
+      .then(() => self.skipWaiting()),
   );
 });
 
@@ -67,6 +96,13 @@ self.addEventListener("fetch", (evento) => {
         }
         return resposta;
       })
-      .catch(() => caches.match(evento.request).then((emCache) => emCache || caches.match("./index.html"))),
+      .catch(() =>
+        caches.match(evento.request).then((emCache) => {
+          if (emCache) return emCache;
+          // Só navegação cai para a página inicial; entregar HTML no lugar
+          // de um JS/CSS que faltou esconderia o erro e quebraria o app.
+          return evento.request.mode === "navigate" ? caches.match("./index.html") : undefined;
+        }),
+      ),
   );
 });

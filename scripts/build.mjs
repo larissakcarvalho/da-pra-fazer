@@ -1,5 +1,5 @@
 // Copia os arquivos estáticos para dist depois da compilação TypeScript.
-import { cp, mkdir } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 await mkdir("dist/assets", { recursive: true });
 await cp("index.html", "dist/index.html");
 await cp("src/styles.css", "dist/styles.css");
@@ -15,5 +15,23 @@ for (const arquivo of [
   "apple-touch-icon.png",
 ]) {
   await cp(`assets/${arquivo}`, `dist/assets/${arquivo}`);
+}
+// Fotos ilustrativas por categoria de receita. No repositório elas ficam
+// versionadas em base64 (assets/receitas/*.webp.b64) e o build restaura o
+// WebP real em dist/assets/receitas/. O service worker não pré-cacheia
+// essas fotos (~1,7 MB); elas entram no cache em uso, então precisam estar
+// no dist para serem servidas.
+await mkdir("dist/assets/receitas", { recursive: true });
+for (const arquivo of await readdir("assets/receitas")) {
+  if (arquivo.endsWith(".webp.b64")) {
+    const base64 = await readFile(`assets/receitas/${arquivo}`, "utf8");
+    const destino = arquivo.replace(/\.b64$/, "");
+    await writeFile(
+      `dist/assets/receitas/${destino}`,
+      Buffer.from(base64.replace(/\s/g, ""), "base64"),
+    );
+  } else if (arquivo.endsWith(".webp")) {
+    await cp(`assets/receitas/${arquivo}`, `dist/assets/receitas/${arquivo}`);
+  }
 }
 console.log("Build pronto em dist/");

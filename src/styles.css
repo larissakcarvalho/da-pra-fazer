@@ -737,3 +737,147 @@ footer strong { color: var(--tinta); font-size: 1.06rem; }
 }
 .feedback-acoes { flex-wrap: wrap; }
 .feedback-acoes .botao { text-decoration: none; }
+
+/* ---------- Correções de interface: perfil, semana, voz e detalhe ---------- */
+
+/* Quantidade com unidade visível e exemplo curto */
+.quantidade-unidade { font-weight: 900; color: var(--verde-escuro); }
+.quantidade-exemplo {
+  grid-column: 1 / -1; color: var(--tinta-suave);
+  font-size: 0.85rem; font-weight: 650;
+}
+
+/* Confirmação da voz dentro do app e banner da despensa salva */
+.voz-confirmacao, .despensa-banner {
+  background: var(--papel); border: 2px solid var(--verde);
+  border-radius: 1.4rem; padding: 1.1rem 1.15rem; margin-top: 0.9rem;
+  box-shadow: var(--sombra);
+}
+.voz-confirmacao h3 { margin: 0 0 0.7rem; color: var(--verde-escuro); font-size: 1.15rem; }
+.voz-confirmacao p, .despensa-banner p { margin: 0.7rem 0 0; color: var(--tinta-suave); }
+.despensa-banner p { margin-top: 0; }
+.despensa-banner .botao { margin-top: 0.8rem; }
+
+/* Método da estimativa, acessível por toque */
+.metodo-estimativa { margin-top: 0.9rem; }
+.metodo-estimativa summary {
+  cursor: pointer; font-weight: 850; color: var(--verde-escuro);
+  padding: 0.4rem 0;
+}
+.metodo-estimativa p { margin: 0.3rem 0 0; color: var(--tinta-suave); font-size: 0.94rem; }
+.resultados-cabeca .metodo-estimativa { margin-top: 0.4rem; }
+
+/* Detalhe: compartilhar e porções ajustáveis */
+.detalhe-acoes { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
+.detalhe-acoes .mini-botao {
+  background: rgb(255 247 232 / 0.16); border-color: rgb(255 247 232 / 0.45); color: var(--creme);
+}
+.porcoes {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 0.55rem;
+  background: var(--verde-claro); border: 1px solid var(--linha-verde);
+  border-radius: 1.1rem; padding: 0.7rem 0.9rem; margin-bottom: 0.9rem;
+}
+.porcoes > span { font-weight: 900; color: var(--verde-escuro); }
+.porcoes strong { font-size: 1.25rem; min-width: 1.6rem; text-align: center; }
+.porcoes small { color: var(--tinta-suave); font-weight: 650; }
+
+/* Mãos livres: painel próprio, estado ligado bem visível */
+.maos-livres {
+  margin-top: 1rem; padding: 1.05rem 1.1rem;
+  background: var(--creme); border: 1.5px dashed var(--linha-verde);
+  border-radius: 1.4rem;
+}
+.maos-livres.ativo {
+  border: 2px solid var(--verde); background: var(--verde-claro);
+  box-shadow: 0 10px 24px rgb(23 102 58 / 0.16);
+}
+.maos-livres-cabeca {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 0.7rem; flex-wrap: wrap;
+}
+.maos-livres-cabeca strong { font-size: 1.08rem; color: var(--verde-escuro); }
+.maos-livres p { margin: 0.65rem 0 0; color: var(--tinta-suave); }
+.maos-livres .maos-aviso {
+  background: #fff0df; border: 1.5px solid rgb(242 118 46 / 0.55);
+  border-radius: 0.9rem; padding: 0.7rem 0.9rem; color: var(--tinta);
+  font-size: 0.94rem;
+}
+
+/* Perfil e despensa com consentimento */
+.perfil-estado {
+  background: var(--verde-claro); border: 1px solid var(--linha-verde);
+  border-radius: 1.1rem; padding: 0.85rem 1rem;
+}
+.perfil-acoes { flex-wrap: wrap; }
+.perfil-despensa-chips { margin-bottom: 0.8rem; }
+.despensa-categoria {
+  border: 1.5px solid var(--linha); border-radius: 1.1rem;
+  padding: 0.35rem 0.9rem; margin-bottom: 0.55rem; background: var(--creme);
+}
+.despensa-categoria summary {
+  cursor: pointer; font-weight: 900; color: var(--verde-escuro);
+  padding: 0.65rem 0; font-size: 1rem;
+}
+.despensa-categoria .chips { padding-bottom: 0.8rem; }
+.consentimento {
+  display: flex; gap: 0.7rem; align-items: flex-start;
+  background: #fff0df; border: 1.5px solid rgb(242 118 46 / 0.55);
+  border-radius: 1.1rem; padding: 0.95rem 1rem; margin: 0.4rem 0 1rem;
+  font-size: 0.98rem; line-height: 1.5; cursor: pointer;
+}
+.consentimento input {
+  width: 1.5rem; height: 1.5rem; flex: none; margin-top: 0.15rem;
+  accent-color: var(--verde);
+}
+.perfil-salvar { width: 100%; justify-content: center; }
+.perfil-excluir { margin-top: 0.8rem; }
+.apagar-dados { margin-top: 1rem; }
+.apagar-confirmacao {
+  margin-top: 1rem; background: #fdecea; border: 1.5px solid #f3c1bb;
+  border-radius: 1.1rem; padding: 0.95rem 1rem;
+}
+.apagar-confirmacao p { margin-top: 0; }
+
+/* Cardápio da semana: um cartão por dia, seg–dom */
+.semana-dias {
+  list-style: none; margin: 1rem 0 0; padding: 0;
+  display: grid; gap: 0.65rem;
+}
+.semana-dia {
+  background: var(--creme); border: 1px solid var(--linha);
+  border-radius: 1.25rem; padding: 0.9rem 1rem;
+  display: grid; gap: 0.5rem; justify-items: start;
+}
+.semana-dia-nome {
+  font-size: 0.8rem; font-weight: 900; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--laranja-forte);
+}
+.semana-receita {
+  border: 0; background: transparent; padding: 0; text-align: left;
+  font-family: var(--display); font-size: 1.22rem; font-weight: 800;
+  line-height: 1.2; color: var(--tinta);
+}
+.semana-dia.livre p { margin: 0; color: var(--tinta-suave); }
+.semana-alternativas { display: grid; gap: 0.5rem; width: 100%; }
+.semana-alternativas > p { margin: 0.3rem 0 0; font-size: 0.94rem; }
+.semana-alternativa {
+  display: grid; gap: 0.15rem; text-align: left; width: 100%;
+  background: var(--papel); border: 1.5px solid var(--linha-verde);
+  border-radius: 1rem; padding: 0.75rem 0.95rem; color: var(--tinta);
+}
+.semana-alternativa small { color: var(--tinta-suave); font-weight: 700; }
+.semana-acoes, .validacao-acoes { flex-wrap: wrap; }
+
+@media (min-width: 48rem) {
+  .semana-dias { grid-template-columns: 1fr 1fr; }
+}
+
+/* Movimento reduzido: desliga animações e transições por completo */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+  html { scroll-behavior: auto; }
+}

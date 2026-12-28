@@ -4,45 +4,139 @@
  * Cobertura: uma receita de cada estado brasileiro e do DF, massas italianas
  * fáceis em destaque, quatro receitas de cada outra culinária listada e um
  * conjunto brasileiro do dia a dia. Versões rápidas de pratos tradicionais são
- * marcadas como adaptadas. Calorias e proteína são estimativas por porção.
+ * marcadas como adaptadas.
+ *
+ * A definição curta de cada receita guarda título, ingredientes e tempo; os
+ * passos, temperos, panelas e dificuldade próprios de cada prato moram em
+ * detalhes-receitas.ts. Quantidades são para a base de 2 porções (a interface
+ * pode escalar) e calorias/proteína são estimativas por porção somadas de
+ * todos os ingredientes da receita, nunca promessa de resultado.
  */
-import type { Meal, Recipe, RecipeIngredient, Seasoning } from "../types.js";
+import type { Meal, Recipe, RecipeIngredient } from "../types.js";
+import { DETALHES_RECEITAS } from "./detalhes-receitas.js";
 
-/** Quantidades aproximadas padrão por ingrediente, para 2 porções. */
+/**
+ * Quantidade padrão de cada ingrediente para 2 porções, com unidade realista
+ * (gramas, unidades, xícaras, colheres, dentes, fatias...). Cobre todo o
+ * catálogo de ingredients.ts: nenhum ingrediente cai em "porção" genérica,
+ * porque a interface mostra a unidade no campo de quantidade.
+ */
 const QUANTIDADE_PADRAO: Record<string, [number, string]> = {
-  frango: [400, "g"], carne: [400, "g"], "carne-moida": [400, "g"], peixe: [400, "g"],
-  camarao: [300, "g"], ovo: [4, "unidades"], arroz: [1.5, "xícaras"], "arroz-cozido": [3, "xícaras"],
-  macarrao: [250, "g"], cuscuz: [1.5, "xícaras"], feijao: [2, "xícaras"], tomate: [2, "unidades"],
-  cebola: [1, "unidade"], alho: [3, "dentes"], batata: [3, "unidades"], leite: [2, "xícaras"],
-  "azeite-oleo": [2, "colheres de sopa"], sal: [1, "colher de chá"],
+  frango: [400, "g"], carne: [250, "g"], "carne-moida": [250, "g"],
+  "carne-de-sol": [250, "g"], linguica: [150, "g"], presunto: [100, "g"],
+  bacon: [100, "g"], peixe: [300, "g"], sardinha: [2, "latas"],
+  atum: [2, "latas"], camarao: [300, "g"], sururu: [400, "g"],
+  bacalhau: [300, "g"], tambaqui: [400, "g"], pacu: [400, "g"],
+  ovo: [4, "unidades"], leite: [1.5, "xícaras"],
+  "queijo-mussarela": [120, "g"], "queijo-coalho": [120, "g"],
+  "queijo-parmesao": [50, "g"], requeijao: [4, "colheres de sopa"],
+  "creme-de-leite": [1, "caixa"], manteiga: [2, "colheres de sopa"],
+  iogurte: [2, "potes"], "leite-condensado": [1, "lata"],
+  tomate: [2, "unidades"], cebola: [1, "unidade"], alho: [3, "dentes"],
+  batata: [3, "unidades"], "batata-doce": [2, "unidades"],
+  cenoura: [2, "unidades"], abobora: [2, "xícaras em cubos"],
+  mandioca: [400, "g"], quiabo: [200, "g"], pimentao: [1, "unidade"],
+  "cheiro-verde": [1, "maço"], limao: [2, "unidades"],
+  banana: [2, "unidades"], maca: [1, "unidade"], abacate: [1, "unidade"],
+  alface: [0.5, "pé"], pepino: [1, "unidade"], couve: [1, "maço"],
+  espinafre: [1, "maço"], cogumelo: [200, "g"], milho: [1, "xícara"],
+  ervilha: [1, "xícara"], jambu: [1, "maço"], pequi: [6, "unidades"],
+  cuxa: [2, "xícaras de folhas"],
+  arroz: [1, "xícara"], "arroz-cozido": [2.5, "xícaras"],
+  macarrao: [200, "g"], cuscuz: [1, "xícara"],
+  "farinha-trigo": [1, "xícara"], "farinha-mandioca": [0.5, "xícara"],
+  tapioca: [8, "colheres de sopa"], feijao: [2, "xícaras cozido"],
+  "feijao-fradinho": [2, "xícaras cozido"], lentilha: [0.75, "xícara"],
+  "grao-de-bico": [1.5, "xícaras cozido"], aveia: [6, "colheres de sopa"],
+  pao: [4, "fatias"], acucar: [4, "colheres de sopa"],
+  mel: [2, "colheres de sopa"], cafe: [4, "colheres de sopa"],
+  "molho-tomate": [1.5, "xícaras"], "azeite-oleo": [2, "colheres de sopa"],
+  "leite-coco": [1, "garrafinha"], tucupi: [2, "xícaras"],
+  dende: [2, "colheres de sopa"], shoyu: [4, "colheres de sopa"],
+  amendoim: [3, "colheres de sopa"], castanha: [4, "colheres de sopa"],
+  chocolate: [4, "colheres de sopa"], cacau: [4, "colheres de sopa"],
+  fermento: [1, "colher de chá"],
+  sal: [1, "colher de chá"], "pimenta-reino": [1, "colher de chá"],
+  "paprica-defumada": [1, "colher de chá"], colorau: [1, "colher de chá"],
+  cominho: [1, "colher de chá"], oregano: [1, "colher de chá"],
+  manjericao: [10, "folhas"], "pimenta-calabresa": [1, "colher de chá"],
+  curcuma: [1, "colher de chá"], curry: [1, "colher de sopa"],
+  canela: [1, "colher de chá"], louro: [2, "folhas"],
+  "tempero-edu-guedes": [1, "colher de sopa"],
+  "tempero-ana-maria": [1, "colher de sopa"], vinagre: [2, "colheres de sopa"],
 };
 
-/** Perfis de tempero por culinária, usados no espaço de temperos da receita. */
-const TEMPEROS_POR_CULINARIA: Record<string, Seasoning[]> = {
-  brasileira: [
-    { nome: "sal", quantidade: "a gosto", momento: "durante o refogado", essencial: true, substituicao: "temperos prontos já têm sal; reduza o sal ao usar" },
-    { nome: "colorau ou páprica defumada", quantidade: "1 colher de chá", momento: "no refogado, sem queimar", essencial: false, substituicao: "cúrcuma muda a cor e o sabor" },
-    { nome: "pimenta-do-reino", quantidade: "a gosto", momento: "no fim", essencial: false, substituicao: "pimenta calabresa, com cuidado" },
-  ],
-  italiana: [
-    { nome: "sal", quantidade: "na água da massa e a gosto", momento: "desde o começo", essencial: true, substituicao: "ajuste depois do queijo" },
-    { nome: "orégano ou manjericão", quantidade: "1 colher de chá", momento: "no fim", essencial: false, substituicao: "cheiro-verde" },
-    { nome: "pimenta calabresa", quantidade: "uma pitada", momento: "no azeite quente", essencial: false, substituicao: "pimenta-do-reino" },
-  ],
-  padrao: [
-    { nome: "sal", quantidade: "a gosto", momento: "provando ao longo do preparo", essencial: true, substituicao: "shoyu já é salgado; reduza o sal" },
-    { nome: "alho e cebola", quantidade: "a gosto", momento: "na base do refogado", essencial: false, substituicao: "tempero Edu Guedes ou Ana Maria, reduzindo o sal" },
-  ],
+/**
+ * Estimativa de energia e proteína da quantidade padrão acima (total da
+ * receita para 2 porções, antes de dividir). Valores aproximados de tabela
+ * nutricional comum, arredondados de propósito (frango já desconta osso e
+ * pele descartados): servem para comparar receitas
+ * entre si, não para contar caloria com precisão. Temperos secos entram com
+ * zero porque a quantidade usada não muda o total.
+ */
+const NUTRICAO_PADRAO: Record<string, [number, number]> = {
+  frango: [520, 92], carne: [625, 65], "carne-moida": [625, 65],
+  "carne-de-sol": [625, 65], linguica: [450, 21], presunto: [145, 16],
+  bacon: [450, 12], peixe: [360, 60], sardinha: [420, 48],
+  atum: [360, 52], camarao: [300, 60], sururu: [320, 48],
+  bacalhau: [315, 63], tambaqui: [560, 72], pacu: [560, 72],
+  ovo: [280, 24], leite: [225, 12],
+  "queijo-mussarela": [360, 26], "queijo-coalho": [384, 26],
+  "queijo-parmesao": [210, 18], requeijao: [180, 6],
+  "creme-de-leite": [460, 4], manteiga: [200, 0],
+  iogurte: [210, 12], "leite-condensado": [1280, 32],
+  tomate: [44, 2], cebola: [44, 1], alho: [13, 1],
+  batata: [350, 9], "batata-doce": [360, 6],
+  cenoura: [50, 1], abobora: [120, 2],
+  mandioca: [640, 6], quiabo: [66, 4], pimentao: [31, 1],
+  "cheiro-verde": [10, 1], limao: [34, 1],
+  banana: [210, 2], maca: [95, 0], abacate: [240, 3],
+  alface: [15, 1], pepino: [30, 1], couve: [50, 4],
+  espinafre: [40, 5], cogumelo: [44, 6], milho: [260, 9],
+  ervilha: [120, 8], jambu: [20, 2], pequi: [200, 2],
+  cuxa: [40, 3],
+  arroz: [666, 13], "arroz-cozido": [500, 10],
+  macarrao: [700, 26], cuscuz: [430, 9],
+  "farinha-trigo": [455, 12], "farinha-mandioca": [290, 1],
+  tapioca: [280, 0], feijao: [460, 30],
+  "feijao-fradinho": [440, 28], lentilha: [495, 35],
+  "grao-de-bico": [400, 20], aveia: [180, 6],
+  pao: [320, 12], acucar: [192, 0],
+  mel: [128, 0], cafe: [0, 0],
+  "molho-tomate": [120, 4], "azeite-oleo": [240, 0],
+  "leite-coco": [460, 4], tucupi: [60, 1],
+  dende: [240, 0], shoyu: [40, 4],
+  amendoim: [255, 10], castanha: [360, 8],
+  chocolate: [200, 4], cacau: [90, 8],
+  fermento: [0, 0],
+  sal: [0, 0], "pimenta-reino": [0, 0],
+  "paprica-defumada": [0, 0], colorau: [0, 0],
+  cominho: [0, 0], oregano: [0, 0],
+  manjericao: [2, 0], "pimenta-calabresa": [0, 0],
+  curcuma: [0, 0], curry: [0, 0],
+  canela: [0, 0], louro: [0, 0],
+  "tempero-edu-guedes": [0, 0],
+  "tempero-ana-maria": [0, 0], vinagre: [0, 0],
 };
 
-/** Estimativa simples de energia e proteína conforme o ingrediente principal. */
-function estimativas(principalId: string): [number, number] {
-  if (["frango", "peixe", "camarao", "atum", "sardinha", "bacalhau", "tambaqui", "pacu"].includes(principalId)) return [420, 34];
-  if (["carne", "carne-moida", "carne-de-sol", "linguica", "bacon"].includes(principalId)) return [560, 32];
-  if (["ovo", "iogurte"].includes(principalId)) return [340, 20];
-  if (["feijao", "feijao-fradinho", "lentilha", "grao-de-bico"].includes(principalId)) return [430, 18];
-  if (["macarrao", "arroz", "cuscuz", "tapioca"].includes(principalId)) return [480, 13];
-  return [380, 12];
+/**
+ * Estimativa por porção somando TODOS os ingredientes essenciais da receita
+ * (principal e acompanhamentos; opcionais ficam fora porque nem sempre
+ * entram) e dividindo pelas
+ * porções base. Assim salada leve fica abaixo de prato com bacon e queijo, e
+ * doce com leite condensado fica no topo, como deve ser.
+ */
+function estimativas(ingredientes: RecipeIngredient[], porcoes: number): [number, number] {
+  let calorias = 0;
+  let proteina = 0;
+  for (const item of ingredientes.filter((i) => i.essencial)) {
+    const nutricao = NUTRICAO_PADRAO[item.ingredienteId];
+    if (!nutricao) throw new Error(`Sem estimativa nutricional para ${item.ingredienteId}`);
+    calorias += nutricao[0];
+    proteina += nutricao[1];
+  }
+  // Calorias arredondadas de 5 em 5 para não fingir precisão que não existe.
+  return [Math.round(calorias / porcoes / 5) * 5, Math.round(proteina / porcoes)];
 }
 
 interface ReceitaCurta {
@@ -52,31 +146,29 @@ interface ReceitaCurta {
 
 /** Expande a definição curta em uma receita completa e consistente. */
 function montar(r: ReceitaCurta): Recipe {
+  const detalhe = DETALHES_RECEITAS[r.titulo];
+  if (!detalhe) throw new Error(`Receita sem detalhes próprios: ${r.titulo}`);
   const ids = [r.principalId, ...r.essenciais.filter((id) => id !== r.principalId)];
+  const comQuantidade = (id: string, essencial: boolean): RecipeIngredient => {
+    const padrao = QUANTIDADE_PADRAO[id];
+    if (!padrao) throw new Error(`Sem quantidade padrão para ${id}`);
+    return { ingredienteId: id, quantidade: padrao[0], unidade: padrao[1], essencial };
+  };
   const ingredientes: RecipeIngredient[] = [
-    ...ids.map((id) => {
-      const [quantidade, unidade] = QUANTIDADE_PADRAO[id] ?? [1, "porção"];
-      return { ingredienteId: id, quantidade, unidade, essencial: true };
-    }),
-    ...r.opcionais.map((id) => {
-      const [quantidade, unidade] = QUANTIDADE_PADRAO[id] ?? [1, "porção"];
-      return { ingredienteId: id, quantidade, unidade, essencial: false };
-    }),
+    ...ids.map((id) => comQuantidade(id, true)),
+    ...r.opcionais.map((id) => comQuantidade(id, false)),
   ];
-  const [calorias, proteina] = estimativas(r.principalId);
-  const temperos = TEMPEROS_POR_CULINARIA[r.culinaria.startsWith("brasileira") ? "brasileira" : r.culinaria] ?? TEMPEROS_POR_CULINARIA.padrao!;
+  const porcoes = 2;
+  const [calorias, proteina] = estimativas(ingredientes, porcoes);
   return {
     id: r.titulo.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-"),
     titulo: r.titulo, culinaria: r.culinaria, ...(r.uf ? { uf: r.uf } : {}),
-    refeicoes: r.refeicoes, minutos: r.minutos, porcoes: 2,
-    dificuldade: r.minutos <= 20 ? "facil" : "media", panelas: r.minutos <= 15 ? 1 : 2,
-    principalId: r.principalId, ingredientes, temperos,
-    passos: [
-      "Separe e prepare todos os ingredientes antes de ligar o fogo; isso evita correria no meio do preparo.",
-      "Aqueça a panela, refogue a base aromática e os temperos indicados, sem deixar queimar.",
-      "Junte o ingrediente principal e os demais itens na ordem do mais demorado para o mais rápido, ajustando sal e líquidos aos poucos.",
-      "Cozinhe até o ponto seguro do ingrediente principal, prove, ajuste o tempero e sirva em seguida.",
-    ],
+    refeicoes: r.refeicoes, minutos: r.minutos, porcoes,
+    // Dificuldade e panelas são dado real do preparo (detalhes-receitas.ts),
+    // não conta derivada dos minutos.
+    dificuldade: detalhe.dificuldade, panelas: detalhe.panelas,
+    principalId: r.principalId, ingredientes, temperos: detalhe.temperos,
+    passos: detalhe.passos,
     caloriasEstimadas: calorias, proteinaEstimadaGramas: proteina,
     versaoAdaptada: r.adaptada,
     ...(r.adaptada ? { observacao: "Versão rápida adaptada para o dia a dia; o preparo tradicional pode ser diferente e mais demorado." } : {}),
