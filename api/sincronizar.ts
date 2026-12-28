@@ -198,6 +198,15 @@ async function chamarBanco(
       ...(init.body ? { body: init.body } : {}),
     });
     const corpo: unknown = await resposta.json().catch(() => null);
+    if (!resposta.ok) {
+      // Só o status e o código de erro do PostgREST vão para o log do
+      // servidor: nunca a chave, o código da pessoa nem o corpo.
+      const codigoErro =
+        corpo && typeof corpo === "object" && "code" in corpo
+          ? String((corpo as { code: unknown }).code)
+          : "sem-codigo";
+      console.error(`sincronizacao: banco respondeu ${resposta.status} (${codigoErro})`);
+    }
     return { ok: resposta.ok, corpo };
   } catch {
     return { ok: false, corpo: null };
