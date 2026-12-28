@@ -616,15 +616,35 @@ footer strong { color: var(--tinta); font-size: 1.06rem; }
 
 @media (min-width: 48rem) {
   .topo { padding: 0.75rem 1.6rem; }
+  /* Abas agrupadas à esquerda: space-between espalhava os itens pela
+     tela inteira e quebrava a leitura de navegação. */
+  .abas { justify-content: flex-start; gap: 0.6rem; }
+  .abas button { font-size: 0.95rem; padding-inline: 0.85rem; }
   main { padding: 1.6rem 1.6rem 8.5rem; }
-  .hero { padding: 2.6rem 2.8rem; gap: 2rem; }
+  .hero { padding: 2.4rem 2.8rem; gap: 2rem; }
+  .hero h1 { font-size: clamp(4.2rem, 7vw, 5.6rem); }
   .hero-sub { font-size: 1.16rem; }
   .painel { padding: 1.9rem 2rem; }
   .grade { grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); }
   .selecoes { grid-template-columns: 1fr 1fr; }
   .temperos { grid-template-columns: 1fr 1fr; }
-  .barra-acao { padding-inline: max(1.6rem, calc((100% - 70rem) / 2 + 1.6rem)); }
-  .barra-acao .cta { flex: 0 1 34rem; margin-left: auto; }
+  /* Barra de ação: texto à esquerda e CTA com largura de verdade,
+     alinhados à coluna do conteúdo (antes o botão encolhia no canto). */
+  .barra-acao {
+    grid-template-columns: 1fr auto;
+    padding-inline: max(1.6rem, calc((100% - 70rem) / 2 + 1.6rem));
+  }
+  .barra-acao .cta { min-width: 24rem; }
+  .barra-acao > p { font-size: 0.98rem; }
+  /* Detalhe usa a largura: ingredientes e temperos lado a lado. */
+  .detalhe { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
+  .detalhe-hero, .detalhe > .aviso, .detalhe .cozinhar, .detalhe .feedback { grid-column: 1 / -1; }
+  .detalhe-secao { margin-top: 0; }
+  .detalhe .temperos { grid-template-columns: 1fr; }
+  .detalhe-arte .receita-arte img { height: 13rem; }
+  /* Mais: cartões em duas colunas em vez de coluna única longa. */
+  .mais-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
+  .mais-grade .secao-mais { margin-top: 0; }
   .chip:hover { transform: translateY(-1px); border-color: #d8c9a8; }
   .receita { transition: transform 0.16s ease, box-shadow 0.16s ease; }
   .receita:hover { transform: translateY(-3px); box-shadow: var(--sombra-alta); }
@@ -1045,37 +1065,55 @@ footer strong { color: var(--tinta); font-size: 1.06rem; }
   letter-spacing: 0.06em; text-transform: uppercase;
 }
 
-/* Básicos de cozinha assumidos, painel de desbloqueio e "Tenho" */
+/* Básicos assumidos e sugestões de desbloqueio: faixa sutil, sem card
+   gigante empurrando as receitas (pedido da Larissa em 28/12). */
 .basicos-cozinha {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.7rem;
   background: var(--verde-claro); border: 1px solid var(--linha-verde);
-  border-radius: 1.1rem; padding: 0.8rem 0.95rem; margin-top: 0.9rem;
+  border-radius: 0.9rem; padding: 0.55rem 0.8rem; margin-top: 0.8rem;
 }
-.basicos-cozinha p { margin: 0; flex: 1 1 14rem; color: var(--verde-escuro); font-size: 0.94rem; }
-.desbloqueio {
-  background: var(--papel); border: 2px solid var(--laranja, #d96c2c);
-  border-radius: 1.4rem; padding: 1.1rem 1.15rem; margin-top: 1.2rem;
-  box-shadow: var(--sombra);
+.basicos-cozinha p { margin: 0; flex: 1 1 14rem; color: var(--verde-escuro); font-size: 0.88rem; line-height: 1.4; }
+.basicos-cozinha .mini-botao { min-height: 2.1rem; padding: 0.3rem 0.8rem; font-size: 0.84rem; }
+.desbloqueio { margin-top: 0.85rem; }
+.desbloqueio-titulo {
+  margin: 0 0 0.45rem; color: var(--verde-escuro);
+  font-size: 0.92rem; font-weight: 850;
 }
-.desbloqueio h3 { margin: 0 0 0.4rem; color: var(--verde-escuro); font-size: 1.2rem; }
-.desbloqueio > p { margin: 0 0 0.8rem; color: var(--tinta-suave); }
-.desbloqueio-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.55rem; }
+.desbloqueio-titulo span { color: var(--tinta-suave); font-weight: 650; }
+.desbloqueio-lista {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-wrap: wrap; gap: 0.4rem;
+}
 .desbloqueio-lista li {
-  display: flex; align-items: center; justify-content: space-between; gap: 0.8rem;
-  background: var(--creme, #fff7e8); border: 1px solid var(--linha);
-  border-radius: 1rem; padding: 0.6rem 0.8rem;
+  display: inline-flex; align-items: center; gap: 0.45rem;
+  background: var(--papel); border: 1px dashed var(--linha);
+  border-radius: 999px; padding: 0.22rem 0.3rem 0.22rem 0.75rem;
 }
-.desbloqueio-texto { color: var(--verde-escuro); font-size: 0.96rem; }
-.tenho-botao { flex: none; font-weight: 900; }
+.desbloqueio-texto { color: var(--verde-escuro); font-size: 0.88rem; line-height: 1.25; }
+.desbloqueio-texto small { color: var(--laranja-forte); font-weight: 800; font-size: 0.8rem; }
+.desbloqueio-lista li.desbloqueio-mais { border: 0; background: transparent; padding: 0.1rem; }
+.desbloqueio-ver-mais {
+  border: 0; background: transparent; color: var(--laranja-forte);
+  font-weight: 850; font-size: 0.86rem; padding: 0.35rem 0.4rem; min-height: 2rem;
+  text-decoration: underline; text-underline-offset: 0.18em;
+}
+.tenho-botao {
+  flex: none; border: 1.5px solid var(--linha-verde); background: var(--verde-claro);
+  color: var(--verde-escuro); font-weight: 900; font-size: 0.82rem;
+  padding: 0.28rem 0.75rem; border-radius: 999px; min-height: 2.05rem;
+  transition: background 0.14s ease, transform 0.14s ease;
+}
+.tenho-botao:active { transform: scale(0.95); background: var(--verde); color: #fff; }
 .faltantes-acoes {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem;
-  color: var(--tinta-suave); font-size: 0.92rem;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem;
+  color: var(--tinta-suave); font-size: 0.86rem;
 }
+.faltantes-rotulo { font-weight: 700; }
 .faltante-item {
-  display: inline-flex; align-items: center; gap: 0.4rem;
-  background: var(--creme, #fff7e8); border: 1px dashed var(--linha);
-  border-radius: 999px; padding: 0.25rem 0.35rem 0.25rem 0.7rem;
-  color: var(--verde-escuro); font-weight: 700;
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  background: var(--creme); border: 1px dashed var(--linha);
+  border-radius: 999px; padding: 0.16rem 0.22rem 0.16rem 0.65rem;
+  color: var(--verde-escuro); font-weight: 700; font-size: 0.86rem;
 }
-.faltante-item .tenho-botao { min-height: 2rem; padding: 0.25rem 0.7rem; }
+.faltante-item .tenho-botao { min-height: 1.85rem; padding: 0.18rem 0.65rem; font-size: 0.8rem; }
 .camada .mostrar-mais { margin-top: 0.9rem; }

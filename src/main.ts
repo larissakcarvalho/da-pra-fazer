@@ -41,6 +41,9 @@ const selecionados = new Map<string, SelectedIngredient>();
 const filtros: SearchFilters = { restricoes: [], assumirBasicosCozinha: true };
 /** Camadas de resultado expandidas além das primeiras receitas. */
 const camadasExpandidas = new Set<string>();
+// Sugestões de desbloqueio nascem recolhidas (só as primeiras, em chips
+// discretos) para não empurrar as receitas; "ver mais" abre o resto.
+let desbloqueioExpandido = false;
 let aba: Aba = "receitas";
 let etapa = 1;
 let receitaAberta: Recipe | undefined;
@@ -697,9 +700,9 @@ function cartaoReceita(resultado: ReturnType<typeof combinarReceitas>[number]): 
   </ul>
   <p class="receita-explicacao">${esc(resultado.explicacao)}</p>
   ${resultado.faltantesEssenciais.length ? `<div class="faltantes-acoes">
-    <span>Tem algum destes em casa?</span>
+    <span class="faltantes-rotulo">Falta, mas se tiver:</span>
     ${resultado.faltantesEssenciais.map((id) => `<span class="faltante-item">${esc(nomeIngrediente(id))}
-      <button class="mini-botao tenho-botao" data-acao="tenho-isso" data-valor="${id}"
+      <button class="tenho-botao" data-acao="tenho-isso" data-valor="${id}"
         aria-label="Tenho ${esc(nomeIngrediente(id))}: marcar e recalcular">Tenho</button></span>`).join("")}
   </div>` : ""}
   <p class="receita-nutri"><span><strong>${r.caloriasEstimadas}</strong> kcal</span>
@@ -742,16 +745,16 @@ function etapaResultados(): string {
   <details class="metodo-estimativa"><summary>Como calorias e proteína são estimadas</summary>
   <p>${METODO_ESTIMATIVA}</p></details></div>
   ${desbloqueio.length ? `<section class="desbloqueio" aria-label="Acrescentar para desbloquear">
-    <h3>Acrescentar para desbloquear</h3>
-    <p>Tem alguma destas coisas em casa? Toca em “Tenho isso” que a gente marca e recalcula na hora, sem voltar etapas.</p>
-    <ul class="desbloqueio-lista">${desbloqueio.map((item) => `<li>
-      <span class="desbloqueio-texto"><strong>Com ${esc(nomeIngrediente(item.ingredienteId))}:</strong>
-      ${item.novasAgora ? `+${item.novasAgora} ${item.novasAgora === 1 ? "receita pronta" : "receitas prontas"} pra fazer agora` : ""}
-      ${item.novasAgora && item.novasReceitas ? " e " : ""}
-      ${item.novasReceitas ? `+${item.novasReceitas} ${item.novasReceitas === 1 ? "ideia nova" : "ideias novas"}` : ""}</span>
-      <button class="mini-botao grande tenho-botao" data-acao="tenho-isso" data-valor="${item.ingredienteId}"
-        aria-label="Tenho ${esc(nomeIngrediente(item.ingredienteId))}: marcar e recalcular">Tenho isso</button>
-    </li>`).join("")}</ul>
+    <p class="desbloqueio-titulo">🔓 Tem mais alguma coisa aí? <span>Acrescentar desbloqueia:</span></p>
+    <ul class="desbloqueio-lista">${(desbloqueioExpandido ? desbloqueio : desbloqueio.slice(0, 4)).map((item) => `<li>
+      <span class="desbloqueio-texto"><strong>${esc(nomeIngrediente(item.ingredienteId))}</strong>
+      <small>${item.novasAgora ? `+${item.novasAgora} ${item.novasAgora === 1 ? "pronta" : "prontas"}` : ""}${item.novasAgora && item.novasReceitas ? " · " : ""}${item.novasReceitas ? `+${item.novasReceitas} ${item.novasReceitas === 1 ? "ideia" : "ideias"}` : ""}</small></span>
+      <button class="tenho-botao" data-acao="tenho-isso" data-valor="${item.ingredienteId}"
+        aria-label="Tenho ${esc(nomeIngrediente(item.ingredienteId))}: marcar e recalcular">Tenho</button>
+    </li>`).join("")}
+    ${desbloqueio.length > 4 ? `<li class="desbloqueio-mais"><button class="desbloqueio-ver-mais" data-acao="expandir-desbloqueio"
+      aria-expanded="${desbloqueioExpandido}">${desbloqueioExpandido ? "ver menos" : `ver mais ${desbloqueio.length - 4}`}</button></li>` : ""}
+    </ul>
   </section>` : ""}
   ${resultados.length ? camadas.map(([camada, titulo]) => {
     const itens = resultados.filter((r) => r.camada === camada);
@@ -1294,6 +1297,7 @@ function telaMais(): string {
   const sincronizacaoAtiva = Boolean(lerCodigoGuardado(localStorage));
   return `<section class="resultados">
   ${paginaCabeca("Mais", "Sobre e licenças, seu perfil opcional, sincronização sem cadastro, acessibilidade, cardápio da semana e teste com pessoas de verdade.")}
+  <div class="mais-grade">
   <div class="painel secao-mais sobre">
   <h3>${icone('<circle cx="12" cy="12" r="9"/><path d="M15.5 9.5A4.2 4.2 0 1 0 15.5 14.5"/>')} Sobre e licenças</h3>
   <p class="sobre-autoria"><strong>© 2026 Larissa Carvalho. Dá pra Fazer.</strong></p>
@@ -1364,7 +1368,7 @@ function telaMais(): string {
       <button class="botao claro" data-acao="apagar-cancelar">Cancelar</button>
     </div></div>`
   : `<button class="botao claro apagar-dados" data-acao="apagar-pedir">Apagar dados salvos</button>`}</div>
-  ${mensagem ? `<p class="aviso" role="status">${esc(mensagem)}</p>` : ""}</section>`;
+  ${mensagem ? `<p class="aviso" role="status">${esc(mensagem)}</p>` : ""}</div></section>`;
 }
 
 /** Tela anterior, para voltar ao topo só quando a pessoa muda de etapa ou aba. */
@@ -1571,6 +1575,7 @@ app.addEventListener("click", (evento) => {
       : "Básicos desligados: só conta o que você marcar.";
   }
   if (acao === "expandir-camada") camadasExpandidas.has(valor) ? camadasExpandidas.delete(valor) : camadasExpandidas.add(valor);
+  if (acao === "expandir-desbloqueio") desbloqueioExpandido = !desbloqueioExpandido;
   if (acao === "avancar" && etapa === 1 && !selecionados.size) mensagem = "Marca pelo menos 1 item pra continuar.";
   else if (acao === "avancar") {
     if (etapa === 1) registrarEvento("marcou_ingredientes", { quantidade: selecionados.size });
