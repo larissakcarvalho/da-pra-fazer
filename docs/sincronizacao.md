@@ -19,10 +19,13 @@ cadastro" continua verdade: não há nome, e-mail nem conta.
 3. As coleções sincronizadas são as que já vivem no `localStorage`:
    `favoritas` (`dpf-favoritas`), `lista` (`dpf-lista`), `historico`
    (`dpf-historico`), `semana` (`dpf-semana`), `perfil` (`dpf-perfil`,
-   só se existir com consentimento) e `preferencias`
-   (`dpf-preferencias`). As sessões de teste (`dpf-validacoes`) ficam
-   de fora de propósito: são texto livre de validação, não dado da
-   pessoa para levar entre aparelhos.
+   só se existir com consentimento), `preferencias`
+   (`dpf-preferencias`) e `minhas-receitas` (`dpf-minhas-receitas`,
+   **sem a foto** de cada receita: ela fica só no aparelho, e aplicar
+   um pacote nunca apaga a foto local). As sessões de teste
+   (`dpf-validacoes`) e a coleção pessoal importada por link ficam
+   de fora de propósito: a primeira é texto livre de validação; a
+   segunda é conteúdo de terceiros para uso pessoal neste aparelho.
 4. Conflito: **última escrita vence, por coleção**. Cada coleção tem
    um carimbo de quando mudou; na mesclagem vence a versão de carimbo
    mais novo, inteira, sem misturar itens. Empate mantém a local. O
@@ -67,10 +70,10 @@ create table public.sincronizacao_colecoes (
   colecao text not null
     check (colecao in (
       'favoritas', 'lista', 'historico',
-      'semana', 'perfil', 'preferencias'
+      'semana', 'perfil', 'preferencias', 'minhas-receitas'
     )),
   dados jsonb not null
-    check (pg_column_size(dados) <= 32768),
+    check (pg_column_size(dados) <= 262144),
   atualizado_em timestamptz not null,
   criado_em timestamptz not null default now(),
   primary key (codigo_hash, colecao)
@@ -85,6 +88,57 @@ revoke all on table public.sincronizacao_colecoes from anon, authenticated;
 
 Não criar política nenhuma depois: é a ausência de políticas que
 fecha a porta para a chave pública.
+
+#### Tabela já criada na versão antiga (6 coleções, 32 KB)
+
+A tabela de produção nasceu antes da coleção `minhas-receitas`,
+com `check` de coleções sem ela e teto de 32 KB por coleção —
+enquanto o código já aceita 256 KB. Sem a migração abaixo, gravar
+`minhas-receitas` (ou qualquer coleção acima de 32 KB) é recusado
+pelo banco e a sincronização responde erro. Rodar uma vez no
+**SQL Editor** antes de publicar a versão com Minhas receitas:
+
+```sql
+-- Remove os checks antigos de colecao/dados, qualquer que seja o
+-- nome que o Postgres deu a eles, e recria nos limites atuais.
+do $$
+declare
+  restricao record;
+begin
+  for restricao in
+    select conname
+    from pg_constraint
+    where conrelid = 'public.sincronizacao_colecoes'::regclass
+      and contype = 'c'
+      and pg_get_constraintdef(oid) like any (
+        array['%colecao%', '%pg_column_size%']
+      )
+  loop
+    execute format(
+      'alter table public.sincronizacao_colecoes drop constraint %I',
+      restricao.conname
+    );
+  end loop;
+end $$;
+
+alter table public.sincronizacao_colecoes
+  add constraint sincronizacao_colecoes_colecao_check
+  check (colecao in (
+    'favoritas', 'lista', 'historico',
+    'semana', 'perfil', 'preferencias', 'minhas-receitas'
+  )),
+  add constraint sincronizacao_colecoes_dados_check
+  check (pg_column_size(dados) <= 262144);
+
+-- O servidor acessa com a chave de serviço; sem este grant a
+-- tabela responde "API DISABLED" mesmo com a chave certa.
+grant select, insert, update, delete
+  on table public.sincronizacao_colecoes
+  to service_role;
+```
+
+Isso não abre nada para o público: `anon`/`authenticated`
+continuam revogados e sem políticas.
 
 ### 2. Variáveis de ambiente na Vercel
 
@@ -105,8 +159,14 @@ função enxergá-las. Sem elas, tudo continua somente-local.
 
 ## Limites e proteções já no código
 
-- Pacote máximo de 64 KB no cliente; corpo máximo de 96 KB e 32 KB
-  por coleção no servidor (e no `check` da tabela).
+- Pacote máximo de 256 KB no cliente; corpo máximo de 320 KB e
+  256 KB por coleção no servidor e no `check` da tabela
+  (`pg_column_size(dados) <= 262144`). Os tetos subiram com a
+  coleção `minhas-receitas` (até 100 receitas próprias sem foto);
+  a tabela antiga, de 32 KB e sem essa coleção, precisa da
+  migração acima antes de publicar.
+- O servidor recusa também qualquer campo `fotoDataUrl`: foto de
+  receita própria nunca sai do aparelho, nem por engano.
 - No máximo 60 requisições por 10 minutos por endereço e por código
   (contadores em memória de cada instância da função: freiam abuso e
   tentativa de adivinhar código, sem prometer limite global exato;

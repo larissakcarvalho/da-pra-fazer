@@ -28,12 +28,18 @@ const COLECOES = [
   "semana",
   "perfil",
   "preferencias",
+  "minhas-receitas",
 ] as const;
 type Colecao = (typeof COLECOES)[number];
 
-/** Limites de tamanho: pacote inteiro e cada coleção. */
-const MAX_CORPO_BYTES = 96 * 1024;
-const MAX_COLECAO_BYTES = 32 * 1024;
+/**
+ * Limites de tamanho: pacote inteiro e cada coleção. Subiram com a
+ * coleção minhas-receitas (até 100 receitas próprias sem foto): o
+ * cliente limita o pacote a 256 KB e cada coleção precisa caber
+ * nesse teto com folga para o restante do pedido.
+ */
+const MAX_CORPO_BYTES = 320 * 1024;
+const MAX_COLECAO_BYTES = 256 * 1024;
 
 /** Limite de requisições por janela, por endereço e por código. */
 const JANELA_MS = 10 * 60 * 1000;
@@ -106,6 +112,9 @@ async function hashDoCodigo(codigoNormalizado: string): Promise<string> {
 const CHAVES_PROIBIDAS = new Set([
   "nome", "email", "e-mail", "cpf", "telefone", "celular", "endereco",
   "senha", "password", "codigo",
+  // Foto de receita própria nunca sai do aparelho: se ela aparecer
+  // no pacote, o pedido inteiro é recusado em vez de gravá-la.
+  "fotodataurl",
 ]);
 
 /** Procura chave proibida em qualquer nível do JSON recebido. */

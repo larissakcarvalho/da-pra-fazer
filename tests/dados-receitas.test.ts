@@ -2,7 +2,7 @@
  * Testes da camada de dados das receitas.
  *
  * Protegem o que a pessoa lê na tela: cada receita tem passos próprios (nada
- * do texto genérico antigo repetido 109 vezes), temperos do prato, número de
+ * do texto genérico antigo repetido em todas), temperos do prato, número de
  * panelas e dificuldade reais do preparo, estimativas que variam de verdade
  * e quantidades com unidade realista para a interface mostrar.
  */
@@ -10,6 +10,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { RECEITAS } from "../src/data/recipes.js";
 import { DETALHES_RECEITAS } from "../src/data/detalhes-receitas.js";
+import { DETALHES_EXPANSAO } from "../src/data/detalhes-expansao.js";
+import { DETALHES_BASE_ABERTA } from "../src/data/detalhes-base-aberta.js";
+import { DETALHES_CAMADAS } from "../src/data/detalhes-camadas.js";
 import { INGREDIENTES } from "../src/data/ingredients.js";
 
 /** Passos genéricos que montar() gerava para todas as receitas. */
@@ -26,11 +29,18 @@ const porTitulo = (titulo: string) => {
   return receita;
 };
 
-test("são 109 receitas, todas com detalhes próprios e porções base 2", () => {
-  assert.equal(RECEITAS.length, 109);
+test("são 190 receitas, todas com detalhes próprios e porções base 2", () => {
+  // 109 da base principal + 64 da expansão + 5 da base aberta
+  // + 12 das camadas regional/fitness.
+  assert.equal(RECEITAS.length, 190);
   assert.equal(Object.keys(DETALHES_RECEITAS).length, 109);
+  assert.equal(Object.keys(DETALHES_EXPANSAO).length, 64);
+  assert.equal(Object.keys(DETALHES_BASE_ABERTA).length, 5);
+  assert.equal(Object.keys(DETALHES_CAMADAS).length, 12);
+  const detalhes = { ...DETALHES_RECEITAS, ...DETALHES_EXPANSAO, ...DETALHES_BASE_ABERTA, ...DETALHES_CAMADAS };
+  assert.equal(Object.keys(detalhes).length, 190);
   for (const receita of RECEITAS) {
-    assert.ok(DETALHES_RECEITAS[receita.titulo], `sem detalhes: ${receita.titulo}`);
+    assert.ok(detalhes[receita.titulo], `sem detalhes: ${receita.titulo}`);
     assert.equal(receita.porcoes, 2, receita.titulo);
   }
 });

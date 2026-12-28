@@ -30,6 +30,21 @@ import {
   textoValidacoes, unidadeEsperada, type Cronometro, type ItemLista, type Perfil,
   type Preferencias, type RegistroFeita, type Semana, type SessaoValidacao,
 } from "./lib/interface.js";
+import {
+  combinarReceitasImportadas, htmlCartaoReceitaImportada, htmlColecaoImportadas,
+  htmlDetalheReceitaImportada, htmlFormularioImportarReceita,
+  importarReceitaPorLink, importarReceitaPorTexto, lerReceitasImportadas,
+  limparReceitasImportadas, removerReceitaImportada,
+  type ReceitaImportada,
+} from "./lib/importar-link.js";
+import {
+  atualizarMinhaReceita, combinarComMinhasReceitas, converterParaReceita,
+  criarMinhaReceita,
+  ehIdMinhaReceita, exportarMinhasReceitas, fotoDaMinhaReceita,
+  importarMinhasReceitas, inserirOuSubstituirMinhaReceita,
+  lerMinhasReceitas, receitasComMinhas, reduzirFotoDaReceita,
+  removerMinhaReceita, salvarMinhasReceitas, type MinhaReceita,
+} from "./lib/minhas-receitas.js";
 import type { Diet, FitnessGoal, Meal, Recipe, Restriction, SearchFilters, SelectedIngredient } from "./types.js";
 
 type Aba = "receitas" | "favoritas" | "lista" | "mais";
@@ -68,6 +83,7 @@ const COLECAO_DA_CHAVE: Record<string, ColecaoSincronizavel> = {
   "dpf-semana": "semana",
   "dpf-perfil": "perfil",
   "dpf-preferencias": "preferencias",
+  "dpf-minhas-receitas": "minhas-receitas",
 };
 /**
  * Salva no navegador e carimba a alteração para a sincronização opcional
@@ -80,6 +96,21 @@ const salvar = (chave: string, valor: unknown, carimbar = true) => {
   const colecao = COLECAO_DA_CHAVE[chave];
   if (carimbar && colecao) marcarAlteracao(localStorage, colecao);
 };
+/**
+ * Coleções pessoais deste aparelho: receitas cadastradas pela pessoa
+ * (minhas receitas, começam vazias) e receitas importadas por link
+ * para uso pessoal (nunca entram no catálogo nem na sincronização).
+ */
+let minhasReceitas: MinhaReceita[] = lerMinhasReceitas(localStorage);
+let receitasImportadas: ReceitaImportada[] = lerReceitasImportadas(localStorage);
+/** Catálogo + receitas próprias: a lista que matching e telas usam. */
+const todasReceitas = (): Recipe[] => receitasComMinhas(RECEITAS, minhasReceitas);
+/** Ids conhecidos: catálogo e receitas próprias (favoritas, histórico, semana). */
+const idsConhecidos = (): Set<string> =>
+  new Set([...RECEITAS.map((r) => r.id), ...minhasReceitas.map((r) => r.id)]);
+/** Acha uma receita pelo id, do catálogo ou das próprias. */
+const receitaPorId = (id: string): Recipe | undefined =>
+  todasReceitas().find((r) => r.id === id);
 let favoritas = new Set<string>(ler<string[]>("dpf-favoritas", []));
 // Lista: formato antigo (só textos) migra para itens com "comprado".
 let listaCompras: ItemLista[] = migrarLista(ler<unknown>("dpf-lista", []));
@@ -87,11 +118,11 @@ salvar("dpf-lista", listaCompras, false);
 // Histórico "fiz essa": só neste navegador, um registro por receita.
 let historico: RegistroFeita[] = sanitizarHistorico(
   ler<unknown>("dpf-historico", []),
-  new Set(RECEITAS.map((r) => r.id)),
+  idsConhecidos(),
 );
 let validacoes = ler<SessaoValidacao[]>("dpf-validacoes", []);
 // Semana: migra o formato antigo (lista de ids) para seg–dom com segurança.
-let semana: Semana = migrarSemana(ler<unknown>("dpf-semana", null), new Set(RECEITAS.map((r) => r.id)));
+let semana: Semana = migrarSemana(ler<unknown>("dpf-semana", null), idsConhecidos());
 salvar("dpf-semana", semana, false);
 // Perfil opcional: só existe com consentimento explícito (ver aba Mais).
 // Ao abrir, ele NUNCA pré-seleciona nada: só aplica se a pessoa pedir.
@@ -127,6 +158,18 @@ const fotoConfirmados = new Set<string>();
 let fotoRestantesHoje: number | undefined;
 let fotoCancelamento: AbortController | null = null;
 /** Mensagens próprias de cada seção da aba Mais, perto do botão usado. */
+let importarMensagem = "";
+let importarOcupado = false;
+/** Texto digitado no formulário de importação, preservado entre redesenhos. */
+let importarLinkTexto = "";
+let importarTextoColado = "";
+/** Receita importada aberta no detalhe pessoal. */
+let importadaAberta: ReceitaImportada | undefined;
+let minhasMensagem = "";
+let minhasErros: string[] = [];
+/** Exclusão de receita própria pede dois toques, dentro do app. */
+let confirmarExcluirMinha = "";
+let buscaIngredienteMinha = "";
 let perfilMensagem = "";
 let semanaMensagem = "";
 let validacaoMensagem = "";
@@ -680,6 +723,14 @@ function etapaDieta(): string {
  * fosse do prato.
  */
 function arteReceita(r: Recipe): string {
+  // Receita própria com foto do aparelho: a foto é da pessoa, e o
+  // selo diz isso ("foto sua"), nunca "foto ilustrativa".
+  if (ehIdMinhaReceita(r.id)) {
+    const foto = fotoDaMinhaReceita(minhasReceitas, r.id);
+    if (foto) {
+      return `<div class="receita-arte"><img src="${foto}" alt="Foto sua de ${esc(r.titulo.toLowerCase())}" loading="lazy" /><span class="receita-arte-selo">foto sua</span></div>`;
+    }
+  }
   const imagem = imagemReceita(r);
   return `<div class="receita-arte"><img src="${imagem.src}" alt="${esc(imagem.alt)}" loading="lazy" /><span class="receita-arte-selo">${esc(imagem.selo)}</span></div>`;
 }
@@ -688,8 +739,9 @@ function cartaoReceita(resultado: ReturnType<typeof combinarReceitas>[number]): 
   const r = resultado.receita;
   const selo = resultado.camada === "agora" ? "Dá pra fazer agora" : resultado.camada === "quase-la" ? "Quase lá" : "Vale comprar um item";
   const classe = resultado.camada === "quase-la" ? "quase" : resultado.camada === "vale-comprar" ? "comprar" : "agora";
+  const minha = ehIdMinhaReceita(r.id);
   return `<article class="receita ${classe}">${arteReceita(r)}
-  <div class="receita-topo"><span class="selo ${classe}">${selo}</span>
+  <div class="receita-topo"><span class="selo ${classe}">${selo}</span>${minha ? `<span class="selo-sua-receita">Sua receita</span>` : ""}
   <button class="favoritar ${favoritas.has(r.id) ? "ativa" : ""}" data-acao="favorita" data-valor="${r.id}"
     aria-pressed="${favoritas.has(r.id)}" aria-label="${favoritas.has(r.id) ? "Desfavoritar" : "Favoritar"} ${esc(r.titulo)}">${favoritas.has(r.id) ? "♥" : "♡"}</button></div>
   <h3>${esc(r.titulo)}</h3>
@@ -705,8 +757,10 @@ function cartaoReceita(resultado: ReturnType<typeof combinarReceitas>[number]): 
       <button class="tenho-botao" data-acao="tenho-isso" data-valor="${id}"
         aria-label="Tenho ${esc(nomeIngrediente(id))}: marcar e recalcular">Tenho</button></span>`).join("")}
   </div>` : ""}
-  <p class="receita-nutri"><span><strong>${r.caloriasEstimadas}</strong> kcal</span>
-  <span><strong>${r.proteinaEstimadaGramas} g</strong> de proteína</span><small>estimativa por porção</small></p>
+  ${minha
+    ? `<p class="receita-nutri"><small>Receita sua, cadastrada neste aparelho — sem estimativa de calorias.</small></p>`
+    : `<p class="receita-nutri"><span><strong>${r.caloriasEstimadas}</strong> kcal</span>
+  <span><strong>${r.proteinaEstimadaGramas} g</strong> de proteína</span><small>estimativa por porção</small></p>`}
   <button class="botao laranja receita-abrir" data-acao="receita" data-valor="${r.id}">Ver receita <span aria-hidden="true">→</span></button></article>`;
 }
 
@@ -717,8 +771,30 @@ function etapaResultados(): string {
     .filter((id) => INGREDIENTE_POR_ID.has(id) && !selecionados.has(id))
     .map((ingredienteId) => ({ ingredienteId }));
   const marcados = [...selecionados.values(), ...basicos];
-  const resultados = combinarReceitas(RECEITAS, marcados, filtros);
-  const desbloqueio = itensParaDesbloquear(RECEITAS, marcados, filtros);
+  // Mesmo motor e mesmas regras estritas para catálogo e receitas
+  // próprias; o desbloqueio também enxerga as receitas da pessoa.
+  const resultados = combinarComMinhasReceitas(RECEITAS, minhasReceitas, marcados, filtros);
+  const desbloqueio = itensParaDesbloquear(todasReceitas(), marcados, filtros);
+  // Coleção pessoal importada: seção própria, sem misturar no
+  // catálogo e sem inventar calorias. Filtro de culinária/estado
+  // esconde a seção (importada não tem esses dados); tempo máximo
+  // filtra só quem informou o tempo.
+  const importadasResultado = filtros.culinaria || filtros.uf
+    ? []
+    : combinarReceitasImportadas(
+        receitasImportadas,
+        marcados.map((item) => item.ingredienteId),
+        {
+          dieta: filtros.dieta,
+          restricoes: filtros.restricoes,
+          assumirBasicosCozinha: filtros.assumirBasicosCozinha === true,
+        },
+      ).filter(
+        (item) =>
+          !filtros.minutosMaximos ||
+          !item.receita.minutos ||
+          item.receita.minutos <= filtros.minutosMaximos,
+      );
   const camadas = [["agora", "Dá pra fazer agora"], ["quase-la", "Quase lá"], ["vale-comprar", "Vale comprar um item"]] as const;
   const descricoes: Record<string, string> = {
     "agora": "Só com o que você marcou. É pegar e cozinhar.",
@@ -733,7 +809,7 @@ function etapaResultados(): string {
   const nomesBasicos = BASICOS_COZINHA.map(nomeIngrediente).join(", ");
   return `${indicadorEtapas()}<section class="resultados">
   <div class="painel-cabeca resultados-cabeca"><h2>Olha o que dá pra montar</h2>
-  <p>${resultados.length} ideia${resultados.length === 1 ? "" : "s"} a partir dos seus ${selecionados.size} itens${basicos.length ? `, contando seus ${basicos.length} básicos de sempre` : ""}, da mais pronta pra mais distante.</p>
+  <p>${resultados.length} ideia${resultados.length === 1 ? "" : "s"} a partir dos seus ${selecionados.size} itens${basicos.length ? `, contando seus ${basicos.length} básicos de sempre` : ""}, da mais pronta pra mais distante.${importadasResultado.length ? ` Mais ${importadasResultado.length} da sua coleção pessoal, no fim da tela.` : ""}</p>
   ${mensagem ? `<p class="aviso" role="status">${esc(mensagem)}</p>` : ""}
   <div class="basicos-cozinha" role="group" aria-label="Básicos de cozinha assumidos">
     <p>${filtros.assumirBasicosCozinha
@@ -767,34 +843,43 @@ function etapaResultados(): string {
       ${itens.length > mostrados.length ? `<button class="mini-botao grande mostrar-mais" data-acao="expandir-camada" data-valor="${camada}" aria-expanded="false">Mostrar as outras ${itens.length - mostrados.length} de ${itens.length} nesta camada</button>` : ""}
       ${expandida && itens.length > 12 ? `<button class="mini-botao grande mostrar-mais" data-acao="expandir-camada" data-valor="${camada}" aria-expanded="true">Mostrar menos nesta camada</button>` : ""}` : ""}
     </div>`;
-  }).join("") : `<div class="painel vazio">
+  }).join("") : ""}
+  ${importadasResultado.length ? `<div class="camada colecao-pessoal-resultados">
+    <div class="camada-cabeca"><h3>Da sua coleção pessoal</h3><span class="camada-conta">${importadasResultado.length}</span></div>
+    <p class="camada-desc">Receitas que você importou por link, cruzadas com os itens marcados. Ficam só neste aparelho, para o seu uso pessoal.</p>
+    <div class="grade">${importadasResultado.map((item) => htmlCartaoReceitaImportada(item.receita, item)).join("")}</div>
+  </div>` : ""}
+  ${!resultados.length && !importadasResultado.length ? `<div class="painel vazio">
   <p><strong>Com esses itens, ainda não fechou uma receita.</strong><br />
-  Acrescenta um item no painel acima, relaxa um filtro ou escolhe uma base como ovo, arroz, macarrão ou cuscuz.</p></div>`}
+  Acrescenta um item no painel acima, relaxa um filtro ou escolhe uma base como ovo, arroz, macarrão ou cuscuz.</p></div>` : ""}
   </section>${barraAcao("Achou alguma<br />pra hoje?", "Nova busca", "reiniciar", true)}`;
 }
 
 function detalheReceita(r: Recipe): string {
   const passo = r.passos[Math.min(passoAtual, r.passos.length - 1)]!;
   const porcoes = porcoesDetalhe ?? r.porcoes;
+  const minha = ehIdMinhaReceita(r.id);
   return `<article class="detalhe">
   <div class="detalhe-hero">
     <button class="detalhe-voltar" data-acao="fechar-receita"><span aria-hidden="true">←</span> Receitas</button>
     <button class="favoritar ${favoritas.has(r.id) ? "ativa" : ""}" data-acao="favorita" data-valor="${r.id}"
       aria-pressed="${favoritas.has(r.id)}" aria-label="${favoritas.has(r.id) ? "Desfavoritar" : "Favoritar"} ${esc(r.titulo)}">${favoritas.has(r.id) ? "♥" : "♡"}</button>
     <div class="detalhe-arte">${arteReceita(r)}</div>
-    <p class="detalhe-culinaria">${esc(r.culinaria)}${r.uf ? ` · ${r.uf}` : ""}${r.versaoAdaptada ? " · versão adaptada" : ""}</p>
+    <p class="detalhe-culinaria">${minha ? `<span class="selo-sua-receita">Sua receita</span> ` : ""}${esc(r.culinaria)}${r.uf ? ` · ${r.uf}` : ""}${r.versaoAdaptada ? " · versão adaptada" : ""}</p>
     <h2>${esc(r.titulo)}</h2>
     <ul class="meta-pilulas claras">
       <li>⏱ ${r.minutos} min</li><li>🍽 ${porcoes} porç${porcoes > 1 ? "ões" : "ão"}</li>
       <li>${rotuloDificuldade(r)}</li><li>🍳 ${rotuloPanelas(r)}</li>
-      <li>${r.caloriasEstimadas} kcal</li><li>${r.proteinaEstimadaGramas} g de proteína</li>${seloJaFez(r.id)}
+      ${minha ? "" : `<li>${r.caloriasEstimadas} kcal</li><li>${r.proteinaEstimadaGramas} g de proteína</li>`}${seloJaFez(r.id)}
     </ul>
     <div class="detalhe-acoes">
       ${feitaEm(historico, r.id)
         ? `<button class="mini-botao grande" data-acao="desfazer-feita" data-valor="${r.id}">✓ Você fez em ${dataCurta(feitaEm(historico, r.id)!)} — desfazer</button>`
         : `<button class="mini-botao grande" data-acao="fiz-essa" data-valor="${r.id}">✓ Fiz essa</button>`}
-      <button class="mini-botao grande" data-acao="compartilhar-receita">Compartilhar receita</button>
-      <button class="mini-botao grande" data-acao="copiar-link-receita">Copiar link</button>
+      ${minha
+        ? `<button class="mini-botao grande" data-acao="minha-editar" data-valor="${r.id}">Editar minha receita</button>`
+        : `<button class="mini-botao grande" data-acao="compartilhar-receita">Compartilhar receita</button>
+      <button class="mini-botao grande" data-acao="copiar-link-receita">Copiar link</button>`}
     </div>
   </div>
   ${r.observacao ? `<p class="aviso">${esc(r.observacao)}</p>` : ""}
@@ -820,14 +905,14 @@ function detalheReceita(r: Recipe): string {
     <small>${formatarNumero(quantidade)} ${esc(i.unidade)}${i.essencial ? "" : " · opcional"}${tem ? ` · você tem${substitutoMarcado && !selecionados.has(i.ingredienteId) ? ` (${esc(nomeIngrediente(substitutoMarcado))})` : basicoAtivo && !selecionados.has(i.ingredienteId) ? " (básico de sempre)" : ""}` : " · falta"}</small></span>
     ${tem ? "" : `<button class="mini-botao" data-acao="comprar" data-valor="${esc(nomeIngrediente(i.ingredienteId))}">Pôr na lista</button>`}</li>`;
   }).join("")}</ul>
-  <details class="metodo-estimativa"><summary>Calorias e proteína: estimativa por porção</summary>
-  <p>${METODO_ESTIMATIVA}</p></details></section>
+  ${minha ? `<p class="nota">Receita sua: o app não inventa estimativa de calorias nem de proteína para ela.</p>` : `<details class="metodo-estimativa"><summary>Calorias e proteína: estimativa por porção</summary>
+  <p>${METODO_ESTIMATIVA}</p></details>`}</section>
   <section class="painel detalhe-secao"><h3>Temperos</h3>
-  <ul class="temperos">${r.temperos.map((t) => `<li>
+  ${r.temperos.length ? `<ul class="temperos">${r.temperos.map((t) => `<li>
     <div class="tempero-topo"><strong>${esc(t.nome)}</strong>
     <span class="tempero-tag ${t.essencial ? "essencial" : ""}">${t.essencial ? "essencial" : "opcional"}</span></div>
     <p>${esc(t.quantidade)} · ${esc(t.momento)}</p>
-    <p class="tempero-sub">Sem ele? ${esc(t.substituicao)}.</p></li>`).join("")}</ul></section>
+    <p class="tempero-sub">Sem ele? ${esc(t.substituicao)}.</p></li>`).join("")}</ul>` : `<p class="nota">Você não cadastrou temperos nesta receita. Temperar do seu jeito, como sempre fez.</p>`}</section>
   <section class="painel detalhe-secao cozinhar"><h3>Modo de cozinhar</h3>
   <div class="passo-progresso" aria-hidden="true">${r.passos.map((_, i) =>
     `<span class="${i <= passoAtual ? "ativo" : ""}"></span>`).join("")}</div>
@@ -913,14 +998,14 @@ function secaoFeedback(): string {
 }
 
 function telaFavoritas(): string {
-  const itens = RECEITAS.filter((r) => favoritas.has(r.id));
+  const itens = todasReceitas().filter((r) => favoritas.has(r.id));
   const feitas = historico
-    .map((registro) => ({ registro, receita: RECEITAS.find((r) => r.id === registro.receitaId) }))
+    .map((registro) => ({ registro, receita: receitaPorId(registro.receitaId) }))
     .filter((item): item is { registro: RegistroFeita; receita: Recipe } => Boolean(item.receita));
   return `<section class="resultados">
   ${paginaCabeca("Favoritas")}
   ${itens.length ? `<div class="grade">${itens.map((r) =>
-    `<article class="receita agora">${arteReceita(r)}<div class="receita-topo"><span class="selo agora">Favorita</span>
+    `<article class="receita agora">${arteReceita(r)}<div class="receita-topo"><span class="selo agora">Favorita</span>${ehIdMinhaReceita(r.id) ? `<span class="selo-sua-receita">Sua receita</span>` : ""}
     <button class="favoritar ativa" data-acao="favorita" data-valor="${r.id}" aria-pressed="true"
       aria-label="Desfavoritar ${esc(r.titulo)}">♥</button></div>
     <h3>${esc(r.titulo)}</h3>
@@ -967,6 +1052,239 @@ function telaLista(): string {
   : cardVazio("Lista vazia por aqui",
       "Quando uma receita pedir algo que você não tem, adiciona os faltantes direto dela.")}
   ${mensagem ? `<p class="aviso" role="status">${esc(mensagem)}</p>` : ""}</section>`;
+}
+
+
+/* ---------- Minhas receitas e coleção pessoal importada ---------- */
+
+/**
+ * Grava as receitas próprias e carimba a alteração para a
+ * sincronização opcional (a foto nunca viaja; ver sincronizacao.ts).
+ * Devolve falso com a mensagem pronta quando o aparelho recusa.
+ */
+function gravarMinhasReceitas(lista: MinhaReceita[]): boolean {
+  const resultado = salvarMinhasReceitas(localStorage, lista);
+  if (!resultado.ok) {
+    minhasMensagem = resultado.mensagem;
+    return false;
+  }
+  minhasReceitas = lerMinhasReceitas(localStorage);
+  marcarAlteracao(localStorage, "minhas-receitas");
+  return true;
+}
+
+/** Rascunho do formulário de receita própria: vive só na tela até salvar. */
+interface RascunhoMinhaReceita {
+  editandoId?: string;
+  titulo: string;
+  minutos: string;
+  porcoes: string;
+  dificuldade: "facil" | "media";
+  panelas: string;
+  refeicoes: Set<Meal>;
+  ingredientes: {
+    ingredienteId: string;
+    quantidade: string;
+    unidade: string;
+    essencial: boolean;
+  }[];
+  principalId: string;
+  passos: string;
+  observacao: string;
+  fotoDataUrl?: string;
+}
+let rascunhoMinha: RascunhoMinhaReceita | null = null;
+
+/** Rascunho novo (vazio, começo limpo) ou preenchido para editar. */
+function novoRascunhoMinha(existente?: MinhaReceita): RascunhoMinhaReceita {
+  if (!existente) {
+    return {
+      titulo: "", minutos: "20", porcoes: "2", dificuldade: "facil",
+      panelas: "1", refeicoes: new Set(), ingredientes: [],
+      principalId: "", passos: "", observacao: "",
+    };
+  }
+  return {
+    editandoId: existente.id,
+    titulo: existente.titulo,
+    minutos: String(existente.minutos),
+    porcoes: String(existente.porcoes),
+    dificuldade: existente.dificuldade,
+    panelas: String(existente.panelas),
+    refeicoes: new Set(existente.refeicoes),
+    ingredientes: existente.ingredientes.map((item) => ({
+      ingredienteId: item.ingredienteId,
+      quantidade: String(item.quantidade).replace(".", ","),
+      unidade: item.unidade,
+      essencial: item.essencial,
+    })),
+    principalId: existente.principalId,
+    passos: existente.passos.join("\n"),
+    observacao: existente.observacao ?? "",
+    ...(existente.fotoDataUrl ? { fotoDataUrl: existente.fotoDataUrl } : {}),
+  };
+}
+
+/** Formulário completo de receita própria, com ingredientes do catálogo. */
+function formularioMinhaReceita(): string {
+  const rascunho = rascunhoMinha!;
+  const refeicoes: [Meal, string][] = [
+    ["cafe-da-manha", "☕ Café da manhã"], ["almoco", "🍽 Almoço"],
+    ["lanche", "🥪 Lanche"], ["janta", "🌙 Janta"], ["doce", "🍮 Doce"],
+  ];
+  const termo = normalizarTexto(buscaIngredienteMinha);
+  const comuns = ["ovo", "frango", "arroz", "feijao", "macarrao", "tomate", "cebola", "alho", "batata", "cenoura", "queijo-mussarela", "leite", "farinha-trigo", "cuscuz", "tapioca", "banana", "carne-moida", "atum", "sardinha", "azeite-oleo"];
+  const candidatos = termo
+    ? INGREDIENTES.filter((i) =>
+        normalizarTexto(`${i.nome} ${(i.sinonimos ?? []).join(" ")}`).includes(termo),
+      ).slice(0, 30)
+    : comuns
+        .map((id) => INGREDIENTE_POR_ID.get(id))
+        .filter((i): i is NonNullable<typeof i> => Boolean(i));
+  const naReceita = new Set(rascunho.ingredientes.map((i) => i.ingredienteId));
+  return `<div class="minha-formulario" role="group" aria-label="${rascunho.editandoId ? "Editar receita" : "Nova receita"}">
+  <h4>${rascunho.editandoId ? "Editar receita" : "Nova receita sua"}</h4>
+  <label class="campo"><span>Nome da receita</span>
+  <input id="minha-titulo" type="text" maxlength="80" placeholder="Ex.: Bolo de cenoura da Manu" value="${esc(rascunho.titulo)}" /></label>
+  <div class="selecoes minha-numeros">
+    <label class="campo"><span>Tempo (minutos)</span>
+    <input id="minha-minutos" type="number" min="1" max="1440" inputmode="numeric" value="${esc(rascunho.minutos)}" /></label>
+    <label class="campo"><span>Porções</span>
+    <input id="minha-porcoes" type="number" min="1" max="50" inputmode="numeric" value="${esc(rascunho.porcoes)}" /></label>
+    <label class="campo"><span>Panelas</span>
+    <input id="minha-panelas" type="number" min="1" max="10" inputmode="numeric" value="${esc(rascunho.panelas)}" /></label>
+    <label class="campo"><span>Dificuldade</span>
+    <select id="minha-dificuldade">
+      <option value="facil" ${rascunho.dificuldade === "facil" ? "selected" : ""}>Fácil</option>
+      <option value="media" ${rascunho.dificuldade === "media" ? "selected" : ""}>Média</option>
+    </select></label>
+  </div>
+  <div class="grupo"><h3>Refeições (opcional)</h3>
+  <p class="nota">Sem marcar nenhuma, a receita entra em qualquer horário.</p>
+  <div class="chips">${refeicoes.map(([id, rotulo]) =>
+    chip("minha-refeicao", id, rotulo, rascunho.refeicoes.has(id))).join("")}</div></div>
+  <div class="grupo"><h3>Ingredientes</h3>
+  <p class="nota">Só itens do catálogo do app (${INGREDIENTES.length} itens): é isso que faz a receita
+  entrar no matching com o que você marcar em casa. Marca o <strong>principal</strong> e o que é
+  <strong>essencial</strong> — sem o principal marcado, ela nunca entra em “dá pra fazer agora”.</p>
+  <div class="busca minha-busca">
+    <svg class="busca-icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+    <input id="minha-busca-ingrediente" type="search" placeholder="Buscar ingrediente: ovo, cuscuz…"
+      value="${esc(buscaIngredienteMinha)}" aria-label="Buscar ingrediente para a receita" autocomplete="off" />
+  </div>
+  <div class="chips minha-candidatos">${candidatos.map((i) =>
+    chip("minha-ingrediente", i.id, i.nome, naReceita.has(i.id))).join("")}</div>
+  ${termo && !candidatos.length ? `<p class="nota">Nada com esse nome no catálogo. Tenta outro termo.</p>` : ""}
+  ${rascunho.ingredientes.length ? `<ul class="minha-ingredientes">${rascunho.ingredientes.map((item) => {
+    const ingrediente = INGREDIENTE_POR_ID.get(item.ingredienteId)!;
+    return `<li class="minha-ingrediente-item">
+    <strong>${esc(ingrediente.nome)}</strong>
+    <label class="minha-quantidade"><span>Qtd.</span>
+      <input type="text" inputmode="decimal" data-minha-quantidade="${item.ingredienteId}"
+        value="${esc(item.quantidade)}" aria-label="Quantidade de ${esc(ingrediente.nome)}" /></label>
+    <label class="minha-unidade"><span>Unidade</span>
+      <input type="text" maxlength="30" data-minha-unidade="${item.ingredienteId}"
+        value="${esc(item.unidade)}" aria-label="Unidade de ${esc(ingrediente.nome)}" /></label>
+    <label class="minha-essencial"><input type="checkbox" data-minha-essencial="${item.ingredienteId}"
+      ${item.essencial ? "checked" : ""} /><span>Essencial</span></label>
+    <label class="minha-principal"><input type="radio" name="minha-principal" data-minha-principal="${item.ingredienteId}"
+      ${rascunho.principalId === item.ingredienteId ? "checked" : ""} /><span>Principal</span></label>
+    <button type="button" class="mini-botao" data-acao="minha-remover-ingrediente" data-valor="${item.ingredienteId}"
+      aria-label="Tirar ${esc(ingrediente.nome)} da receita">Tirar</button>
+    </li>`;
+  }).join("")}</ul>` : `<p class="nota">Nenhum ingrediente ainda. Toca nos itens acima para montar a receita.</p>`}
+  </div>
+  <label class="campo"><span>Modo de preparo (um passo por linha)</span>
+  <textarea id="minha-passos" rows="6" placeholder="Misture os secos numa tigela.&#10;Bata os ovos com o leite e junte aos poucos.&#10;Asse a 180 °C por 35 minutos.">${esc(rascunho.passos)}</textarea></label>
+  <label class="campo"><span>Observação (opcional)</span>
+  <input id="minha-observacao" type="text" maxlength="300" placeholder="Ex.: fica melhor no dia seguinte" value="${esc(rascunho.observacao)}" /></label>
+  <div class="grupo"><h3>Foto da receita (opcional)</h3>
+  <p class="nota">Foto do seu aparelho, reduzida aqui mesmo e guardada só neste navegador.
+  Ela não vai para a sincronização nem sai daqui.</p>
+  ${rascunho.fotoDataUrl ? `<img class="minha-foto-previa" src="${rascunho.fotoDataUrl}" alt="Foto sua da receita" />
+  <div class="lista-acoes"><button type="button" class="botao claro" data-acao="minha-foto-remover">Tirar a foto</button></div>` : ""}
+  <label class="botao claro minha-foto-botao" for="minha-foto">${rascunho.fotoDataUrl ? "Trocar a foto" : "Escolher foto do aparelho"}</label>
+  <input id="minha-foto" type="file" accept="image/*" hidden /></div>
+  ${minhasErros.length ? `<div class="aviso minha-erros" role="alert"><strong>Confere aqui:</strong>
+  <ul>${minhasErros.map((erro) => `<li>${esc(erro)}</li>`).join("")}</ul></div>` : ""}
+  <div class="lista-acoes minha-acoes">
+    <button type="button" class="botao laranja" data-acao="minha-salvar">${rascunho.editandoId ? "Salvar alterações" : "Guardar minha receita"}</button>
+    <button type="button" class="botao claro" data-acao="minha-cancelar">Cancelar</button>
+  </div></div>`;
+}
+
+/**
+ * Minhas receitas: cadastro da própria pessoa, começando vazio.
+ * Entram nos resultados pelo mesmo matching estrito do catálogo,
+ * sem calorias inventadas e com o selo "Sua receita".
+ */
+function secaoMinhasReceitas(icone: (caminho: string) => string): string {
+  const rotuloRefeicao: Record<Meal, string> = {
+    "cafe-da-manha": "café da manhã", almoco: "almoço", lanche: "lanche",
+    janta: "janta", doce: "doce",
+  };
+  return `<div class="painel secao-mais minhas-receitas">
+  <h3>${icone('<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>')} Minhas receitas</h3>
+  <p>Suas receitas de casa, cadastradas por você: começam <strong>vazias</strong> (nada pré-carregado),
+  ficam <strong>neste aparelho</strong> e entram nos resultados junto com o catálogo, pelo mesmo
+  matching estrito — sem o ingrediente principal marcado, não entram em “dá pra fazer agora”.
+  O app não inventa calorias para elas. Se você ativar a sincronização, elas viajam
+  <strong>sem a foto</strong>, que fica só aqui.</p>
+  ${rascunhoMinha ? formularioMinhaReceita() : `
+  ${minhasReceitas.length ? `<ul class="minhas-lista">${minhasReceitas.map((minha) => `
+    <li class="minha-receita-item">
+      <div class="minha-thumb">${arteReceita(converterParaReceita(minha))}</div>
+      <div class="minha-resumo">
+        <strong>${esc(minha.titulo)}</strong> <span class="selo-sua-receita">Sua receita</span>
+        <ul class="meta-pilulas">
+          <li>⏱ ${minha.minutos} min</li>
+          <li>🍽 ${minha.porcoes} porç${minha.porcoes > 1 ? "ões" : "ão"}</li>
+          <li>${minha.ingredientes.length} ingrediente${minha.ingredientes.length === 1 ? "" : "s"}</li>
+          ${minha.refeicoes.length ? `<li>${minha.refeicoes.map((r) => rotuloRefeicao[r]).join(", ")}</li>` : "<li>qualquer horário</li>"}
+        </ul>
+        <div class="lista-acoes minha-item-acoes">
+          <button type="button" class="botao laranja" data-acao="receita" data-valor="${minha.id}">Abrir</button>
+          <button type="button" class="botao claro" data-acao="minha-editar" data-valor="${minha.id}">Editar</button>
+          ${confirmarExcluirMinha === minha.id
+            ? `<button type="button" class="botao claro minha-excluir-confirmar" data-acao="minha-excluir" data-valor="${minha.id}">Confirmar exclusão</button>
+               <button type="button" class="mini-botao" data-acao="minha-excluir-cancelar">Cancelar</button>`
+            : `<button type="button" class="mini-botao" data-acao="minha-excluir" data-valor="${minha.id}"
+                aria-label="Excluir ${esc(minha.titulo)}">Excluir</button>`}
+        </div>
+        ${confirmarExcluirMinha === minha.id ? `<p class="nota">Excluir “${esc(minha.titulo)}” deste aparelho? Toca de novo para confirmar — não dá para desfazer.</p>` : ""}
+      </div>
+    </li>`).join("")}</ul>`
+  : `<p class="nota">Nenhuma receita sua ainda. Cadastra a primeira: ela passa a aparecer nos
+  resultados quando você marcar os ingredientes que tem em casa.</p>`}
+  <div class="lista-acoes minhas-acoes">
+    <button type="button" class="botao laranja" data-acao="minha-nova">Cadastrar minha receita</button>
+    <button type="button" class="botao claro" data-acao="minhas-exportar" ${minhasReceitas.length ? "" : "disabled"}>Exportar (JSON)</button>
+    <label class="botao claro" for="minhas-importar-arquivo">Importar (JSON)</label>
+    <input id="minhas-importar-arquivo" type="file" accept="application/json,.json" hidden />
+  </div>`}
+  ${minhasMensagem ? `<p class="aviso" role="status">${esc(minhasMensagem)}</p>` : ""}
+  </div>`;
+}
+
+/**
+ * Importar receita por link, para uso pessoal: formulário e coleção
+ * vêm prontos de importar-link.ts; aqui só ligamos nos eventos.
+ */
+function secaoImportarReceita(): string {
+  return `<div class="importar-secao ${importarOcupado ? "importar-ocupado" : ""}">
+  ${htmlFormularioImportarReceita({
+    mensagem: importarOcupado ? "Importando a receita do link…" : importarMensagem,
+  })}
+  ${htmlColecaoImportadas(receitasImportadas)}
+  </div>`;
+}
+
+/** Detalhe da receita importada, com volta para a aba Mais. */
+function detalheImportada(receita: ReceitaImportada): string {
+  return `<article class="detalhe importada-detalhe-pagina">
+  <button class="detalhe-voltar" data-acao="fechar-importada"><span aria-hidden="true">←</span> Mais</button>
+  ${htmlDetalheReceitaImportada(receita)}
+  </article>`;
 }
 
 /** Rascunho do perfil: vive só na tela até consentir e salvar. */
@@ -1093,7 +1411,7 @@ function secaoSemana(icone: (caminho: string) => string): string {
   <p>Uma receita por dia, de segunda a domingo, variando ingrediente principal e culinária
   para não repetir o mesmo prato em dias seguidos.${perfil ? " Respeita a dieta e as restrições do seu perfil." : ""}</p>
   ${temSemana ? `<ol class="semana-dias">${semana.dias.map((id, dia) => {
-    const receita = RECEITAS.find((r) => r.id === id);
+    const receita = id ? receitaPorId(id) : undefined;
     if (!receita) return `<li class="semana-dia livre"><span class="semana-dia-nome">${DIAS_SEMANA[dia]}</span>
       <p>Dia livre — sem receita.</p></li>`;
     return `<li class="semana-dia">
@@ -1105,7 +1423,7 @@ function secaoSemana(icone: (caminho: string) => string): string {
         ${trocandoDia === dia ? "Fechar alternativas" : "Trocar receita"}</button>
       ${trocandoDia === dia ? `<div class="semana-alternativas">
         <p>Alternativas para ${DIAS_SEMANA[dia]!.toLowerCase()}, combinando com os dias vizinhos:</p>
-        ${alternativasDoDia(RECEITAS, semana, dia, {
+        ${alternativasDoDia(todasReceitas(), semana, dia, {
           aceita: (r) => respeitaDieta(r, perfil?.dieta) && respeitaRestricoes(r, perfil?.restricoes ?? []),
         }).map((alternativa) => `<button class="semana-alternativa" data-acao="semana-escolher" data-valor="${dia}:${alternativa.id}">
           <strong>${esc(alternativa.titulo)}</strong>
@@ -1131,6 +1449,7 @@ const NOME_COLECAO: Record<ColecaoSincronizavel, string> = {
   semana: "cardápio da semana",
   perfil: "perfil",
   preferencias: "preferências",
+  "minhas-receitas": "minhas receitas",
 };
 
 /** Agrupa o código em blocos de 4 para ler, copiar e digitar sem erro. */
@@ -1147,13 +1466,20 @@ function relerColecoesAplicadas(aplicadas: ColecaoSincronizavel[]): void {
         .filter((id): id is string => typeof id === "string"));
     } else if (colecao === "lista") {
       listaCompras = migrarLista(ler<unknown>("dpf-lista", []));
+    } else if (colecao === "minhas-receitas") {
+      // A foto local já foi preservada na aplicação do pacote.
+      minhasReceitas = lerMinhasReceitas(localStorage);
+      if (receitaAberta && ehIdMinhaReceita(receitaAberta.id)) {
+        receitaAberta = receitaPorId(receitaAberta.id);
+        if (!receitaAberta) fecharReceita();
+      }
     } else if (colecao === "historico") {
       historico = sanitizarHistorico(
         ler<unknown>("dpf-historico", []),
-        new Set(RECEITAS.map((r) => r.id)),
+        idsConhecidos(),
       );
     } else if (colecao === "semana") {
-      semana = migrarSemana(ler<unknown>("dpf-semana", null), new Set(RECEITAS.map((r) => r.id)));
+      semana = migrarSemana(ler<unknown>("dpf-semana", null), idsConhecidos());
       trocandoDia = null;
     } else if (colecao === "perfil") {
       perfil = sanitizarPerfil(ler<unknown>("dpf-perfil", null));
@@ -1179,7 +1505,8 @@ function secaoSincronizacao(icone: (caminho: string) => string): string {
   <p>Por padrão está <strong>desligada</strong>: nada sai deste aparelho e o app segue
   <strong>100% local</strong>. Se você ativar, uma cópia das suas <strong>favoritas, lista de
   compras, histórico, cardápio da semana, perfil</strong> (incluindo dieta e restrições, se
-  houver) <strong>e preferências</strong> fica no servidor, ligada só a um
+  houver), <strong>preferências e minhas receitas</strong> (sem a foto delas, que fica só
+  neste aparelho) fica no servidor, ligada só a um
   <strong>código secreto</strong> — sem nome, sem e-mail, sem conta. As sessões de teste
   nunca sincronizam. A sincronização só acontece quando você toca em
   <strong>“Sincronizar agora”</strong>; sem servidor configurado ou sem conexão, ela avisa
@@ -1217,7 +1544,7 @@ function secaoSincronizacao(icone: (caminho: string) => string): string {
   : `<button class="mini-botao grande sinc-secundario" data-acao="sinc-esquecer-pedir">Esquecer neste aparelho</button>`}
   ${sincConfirmarApagarServidor ? `<div class="apagar-confirmacao" role="group" aria-label="Confirmar apagar do servidor">
     <p><strong>Apagar a cópia do servidor?</strong> Favoritas, lista, histórico, cardápio,
-    perfil e preferências ligados a este código são removidos de lá. Os dados deste
+    perfil, preferências e minhas receitas ligados a este código são removidos de lá. Os dados deste
     aparelho ficam. Se sincronizar de novo depois, uma cópia nova volta para o servidor.</p>
     <div class="lista-acoes">
       <button class="botao laranja" data-acao="sinc-apagar-servidor" ${sincOcupado ? "disabled" : ""}>${sincOcupado ? "Apagando…" : "Sim, apagar do servidor"}</button>
@@ -1296,7 +1623,7 @@ function telaMais(): string {
     `<svg class="secao-icone" viewBox="0 0 24 24" aria-hidden="true">${caminho}</svg>`;
   const sincronizacaoAtiva = Boolean(lerCodigoGuardado(localStorage));
   return `<section class="resultados">
-  ${paginaCabeca("Mais", "Sobre e licenças, seu perfil opcional, sincronização sem cadastro, acessibilidade, cardápio da semana e teste com pessoas de verdade.")}
+  ${paginaCabeca("Mais", "Suas receitas, importação por link para uso pessoal, perfil opcional, sincronização sem cadastro, acessibilidade, cardápio da semana e teste com pessoas de verdade.")}
   <div class="mais-grade">
   <div class="painel secao-mais sobre">
   <h3>${icone('<circle cx="12" cy="12" r="9"/><path d="M15.5 9.5A4.2 4.2 0 1 0 15.5 14.5"/>')} Sobre e licenças</h3>
@@ -1304,6 +1631,8 @@ function telaMais(): string {
   <p>O projeto, os textos e as receitas originais são de autoria de <strong>Larissa Carvalho</strong>.</p>
   <p><strong>Código:</strong> licença MIT. <strong>Textos, receitas e documentação originais:</strong> CC BY 4.0, com atribuição à autora.</p>
   <p>Fotos, bibliotecas e outros materiais de terceiros não são declarados como dela: eles mantêm os créditos, avisos e licenças próprios, separados das licenças acima.</p></div>
+  ${secaoMinhasReceitas(icone)}
+  ${secaoImportarReceita()}
   ${secaoPerfil(icone)}
   ${secaoSincronizacao(icone)}
   ${secaoFeedback()}
@@ -1345,10 +1674,11 @@ function telaMais(): string {
   </div>
   ${validacaoMensagem ? `<p class="aviso" role="status">${esc(validacaoMensagem)}</p>` : ""}</div>
   <div class="painel secao-mais"><h3>${icone('<path d="M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3Z"/><path d="m9 12 2 2 4-4.5"/>')} Privacidade</h3>
-  <p>Sem cadastro e sem conta: favoritos, histórico do que você já fez, lista, cardápio, preferências, testes e — só com o seu
+  <p>Sem cadastro e sem conta: favoritos, histórico do que você já fez, lista, cardápio, preferências, testes,
+  suas receitas cadastradas, sua coleção pessoal importada e — só com o seu
   consentimento — o perfil ${sincronizacaoAtiva
-    ? "ficam neste navegador e, porque você ativou a sincronização, uma cópia de favoritas, lista, histórico, cardápio, perfil e preferências fica no servidor ligada só ao seu código secreto, sem nome nem e-mail. Testes nunca saem daqui. Dá para apagar a cópia do servidor na seção de sincronização, acima."
-    : "ficam só neste navegador. A sincronização opcional acima é a única exceção, e só se você ativar com um código secreto e pedir para sincronizar."}
+    ? "ficam neste navegador e, porque você ativou a sincronização, uma cópia de favoritas, lista, histórico, cardápio, perfil, preferências e minhas receitas (sem a foto delas) fica no servidor ligada só ao seu código secreto, sem nome nem e-mail. Testes e a coleção pessoal importada nunca saem daqui. Dá para apagar a cópia do servidor na seção de sincronização, acima."
+    : "ficam só neste navegador. A sincronização opcional acima é a única exceção, e só se você ativar com um código secreto e pedir para sincronizar — e mesmo assim a coleção pessoal importada e a foto das suas receitas nunca saem daqui."}
   Para saber se o app está ajudando, medimos apenas contagens de uso — visitas, quantos
   ingredientes foram marcados (nunca quais), chegada aos resultados, abertura de receita,
   favoritar, pôr na lista e feedback — sem nome, e-mail ou texto livre.
@@ -1359,7 +1689,8 @@ function telaMais(): string {
   </div>
   ${confirmarApagar ? `<div class="apagar-confirmacao" role="group" aria-label="Confirmar apagar dados">
     <p><strong>Apagar tudo deste navegador?</strong> Favoritas, histórico, lista, cardápio, perfil,
-    preferências de acessibilidade e sessões de teste. Não dá para desfazer.
+    preferências de acessibilidade, sessões de teste, suas receitas cadastradas e sua coleção
+    pessoal importada. Não dá para desfazer.
     ${sincronizacaoAtiva
       ? "O código de sincronização também é esquecido aqui; a cópia no servidor continua existindo — se quiser removê-la, cancela e apaga do servidor na seção de sincronização antes."
       : ""}</p>
@@ -1376,14 +1707,17 @@ let telaAnterior = "";
 
 function renderizar(): void {
   let conteudo = "";
-  if (receitaAberta) conteudo = detalheReceita(receitaAberta);
+  if (importadaAberta) conteudo = detalheImportada(importadaAberta);
+  else if (receitaAberta) conteudo = detalheReceita(receitaAberta);
   else if (aba === "favoritas") conteudo = telaFavoritas();
   else if (aba === "lista") conteudo = telaLista();
   else if (aba === "mais") conteudo = telaMais();
   else conteudo = etapa === 1 ? etapaIngredientes() : etapa === 2 ? etapaAgora() : etapa === 3 ? etapaDieta() : etapaResultados();
-  const comBarra = !receitaAberta && aba === "receitas";
+  const comBarra = !receitaAberta && !importadaAberta && aba === "receitas";
   app.innerHTML = `${cabecalho()}<main class="${comBarra ? "com-barra" : ""}">${conteudo}</main>${rodape()}`;
-  const tela = receitaAberta ? `receita-${receitaAberta.id}` : `${aba}-${etapa}`;
+  const tela = importadaAberta
+    ? `importada-${importadaAberta.id}`
+    : receitaAberta ? `receita-${receitaAberta.id}` : `${aba}-${etapa}`;
   if (tela !== telaAnterior) { telaAnterior = tela; window.scrollTo({ top: 0 }); }
   const campoBusca = document.querySelector<HTMLInputElement>("#busca");
   campoBusca?.addEventListener("input", () => {
@@ -1471,6 +1805,114 @@ function renderizar(): void {
       if (detalhe.open) despensaAbertas.add(categoria);
       else despensaAbertas.delete(categoria);
     }));
+  // Importar por link: o texto digitado sobrevive aos redesenhos.
+  const campoLink = document.querySelector<HTMLInputElement>("#importar-link");
+  if (campoLink) {
+    campoLink.value = importarLinkTexto;
+    campoLink.addEventListener("input", () => { importarLinkTexto = campoLink.value; });
+    campoLink.addEventListener("keydown", (evento) => {
+      if (evento.key === "Enter") {
+        document.querySelector<HTMLButtonElement>('[data-acao="importar-link"]')?.click();
+      }
+    });
+  }
+  const campoTextoImportar = document.querySelector<HTMLTextAreaElement>("#importar-texto");
+  if (campoTextoImportar) {
+    campoTextoImportar.value = importarTextoColado;
+    campoTextoImportar.addEventListener("input", () => {
+      importarTextoColado = campoTextoImportar.value;
+    });
+  }
+  // Formulário de receita própria: cada campo grava no rascunho na
+  // hora, para o redesenho da tela nunca apagar o que foi digitado.
+  if (rascunhoMinha) {
+    const rascunho = rascunhoMinha;
+    const ligarTexto = (seletor: string, aplicar: (valor: string) => void) => {
+      document.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(seletor)
+        ?.addEventListener("input", (evento) => {
+          aplicar((evento.target as HTMLInputElement).value);
+        });
+    };
+    ligarTexto("#minha-titulo", (v) => { rascunho.titulo = v; });
+    ligarTexto("#minha-minutos", (v) => { rascunho.minutos = v; });
+    ligarTexto("#minha-porcoes", (v) => { rascunho.porcoes = v; });
+    ligarTexto("#minha-panelas", (v) => { rascunho.panelas = v; });
+    ligarTexto("#minha-passos", (v) => { rascunho.passos = v; });
+    ligarTexto("#minha-observacao", (v) => { rascunho.observacao = v; });
+    document.querySelector<HTMLSelectElement>("#minha-dificuldade")
+      ?.addEventListener("change", (evento) => {
+        rascunho.dificuldade =
+          (evento.target as HTMLSelectElement).value === "media" ? "media" : "facil";
+      });
+    document.querySelectorAll<HTMLInputElement>("[data-minha-quantidade]").forEach((campo) =>
+      campo.addEventListener("input", () => {
+        const item = rascunho.ingredientes.find(
+          (i) => i.ingredienteId === campo.dataset.minhaQuantidade,
+        );
+        if (item) item.quantidade = campo.value;
+      }));
+    document.querySelectorAll<HTMLInputElement>("[data-minha-unidade]").forEach((campo) =>
+      campo.addEventListener("input", () => {
+        const item = rascunho.ingredientes.find(
+          (i) => i.ingredienteId === campo.dataset.minhaUnidade,
+        );
+        if (item) item.unidade = campo.value;
+      }));
+    document.querySelectorAll<HTMLInputElement>("[data-minha-essencial]").forEach((campo) =>
+      campo.addEventListener("change", () => {
+        const item = rascunho.ingredientes.find(
+          (i) => i.ingredienteId === campo.dataset.minhaEssencial,
+        );
+        if (item) item.essencial = campo.checked;
+      }));
+    document.querySelectorAll<HTMLInputElement>("[data-minha-principal]").forEach((campo) =>
+      campo.addEventListener("change", () => {
+        if (campo.checked) rascunho.principalId = campo.dataset.minhaPrincipal!;
+      }));
+    const campoBuscaMinha = document.querySelector<HTMLInputElement>("#minha-busca-ingrediente");
+    campoBuscaMinha?.addEventListener("input", () => {
+      buscaIngredienteMinha = campoBuscaMinha.value;
+      const cursor = campoBuscaMinha.selectionStart;
+      renderizar();
+      const novoCampo = document.querySelector<HTMLInputElement>("#minha-busca-ingrediente");
+      novoCampo?.focus();
+      if (cursor !== null) novoCampo?.setSelectionRange(cursor, cursor);
+    });
+    document.querySelector<HTMLInputElement>("#minha-foto")
+      ?.addEventListener("change", (evento) => {
+        const arquivo = (evento.target as HTMLInputElement).files?.[0];
+        if (!arquivo) return;
+        void reduzirFotoDaReceita(arquivo).then((resultado) => {
+          if (resultado.ok) {
+            rascunho.fotoDataUrl = resultado.fotoDataUrl;
+            minhasMensagem = "Foto reduzida e pronta para guardar com a receita.";
+          } else {
+            minhasMensagem = resultado.mensagem;
+          }
+          renderizar();
+        });
+      });
+  }
+  // Importar minhas receitas de um JSON exportado pelo app.
+  document.querySelector<HTMLInputElement>("#minhas-importar-arquivo")
+    ?.addEventListener("change", (evento) => {
+      const arquivo = (evento.target as HTMLInputElement).files?.[0];
+      if (!arquivo) return;
+      void arquivo.text().then((texto) => {
+        const resultado = importarMinhasReceitas(texto, minhasReceitas);
+        if (!resultado.ok) {
+          minhasMensagem = resultado.mensagem;
+        } else if (gravarMinhasReceitas(resultado.receitas)) {
+          minhasMensagem =
+            `Importação pronta: ${resultado.importadas} nova(s), ` +
+            `${resultado.atualizadas} atualizada(s), ${resultado.ignoradas} ignorada(s).`;
+        }
+        renderizar();
+      }).catch(() => {
+        minhasMensagem = "Não deu para ler esse arquivo. Confere se é o JSON exportado pelo app.";
+        renderizar();
+      });
+    });
 }
 
 /**
@@ -1547,6 +1989,7 @@ function jsonExportacao(): string {
     semana,
     preferencias,
     validacoes,
+    minhasReceitas,
     exportadoEm: new Date().toISOString(),
   }), null, 2);
 }
@@ -1558,7 +2001,7 @@ app.addEventListener("click", (evento) => {
   const valor = alvo.dataset.valor ?? "";
   mensagem = "";
   let falarAposRender = false;
-  if (acao === "aba") { fecharReceita(); aba = valor as Aba; }
+  if (acao === "aba") { fecharReceita(); importadaAberta = undefined; aba = valor as Aba; }
   if (acao === "ingrediente") selecionados.has(valor) ? selecionados.delete(valor) : selecionados.set(valor, { ingredienteId: valor });
   if (acao === "expandir-categoria") categoriasExpandidas.has(valor) ? categoriasExpandidas.delete(valor) : categoriasExpandidas.add(valor);
   if (acao === "limpar") selecionados.clear();
@@ -1589,7 +2032,7 @@ app.addEventListener("click", (evento) => {
   if (acao === "faltantes") filtros.faltantesMaximos = filtros.faltantesMaximos === Number(valor) ? undefined : Number(valor);
   if (acao === "panela") filtros.umaPanelaSo = !filtros.umaPanelaSo;
   if (acao === "surpresa") {
-    const opcoes = RECEITAS.filter((r) => selecionados.has(r.principalId)
+    const opcoes = todasReceitas().filter((r) => selecionados.has(r.principalId)
       || (r.ingredientes.find((i) => i.ingredienteId === r.principalId)?.substitutos ?? [])
         .some((id) => selecionados.has(id)));
     abrirReceita(opcoes[Math.floor(Math.random() * opcoes.length)]);
@@ -1600,7 +2043,7 @@ app.addEventListener("click", (evento) => {
     filtros.restricoes = filtros.restricoes.includes(restricao) ? filtros.restricoes.filter((r) => r !== restricao) : [...filtros.restricoes, restricao];
   }
   if (acao === "fitness") filtros.fitness = filtros.fitness === valor ? undefined : valor as FitnessGoal;
-  if (acao === "receita") abrirReceita(RECEITAS.find((r) => r.id === valor));
+  if (acao === "receita") abrirReceita(receitaPorId(valor));
   if (acao === "fechar-receita") fecharReceita();
   if (acao === "porcoes" && receitaAberta) {
     porcoesDetalhe = Math.max(1, Math.min(6, (porcoesDetalhe ?? receitaAberta.porcoes) + Number(valor)));
@@ -1854,7 +2297,7 @@ app.addEventListener("click", (evento) => {
     aplicarPreferencias();
   }
   if (acao === "semana") {
-    semana = gerarSemana(RECEITAS, {
+    semana = gerarSemana(todasReceitas(), {
       semente: Math.floor(Math.random() * 100_000),
       aceita: (r) => respeitaDieta(r, perfil?.dieta) && respeitaRestricoes(r, perfil?.restricoes ?? []),
     });
@@ -1865,7 +2308,7 @@ app.addEventListener("click", (evento) => {
   if (acao === "semana-trocar") trocandoDia = trocandoDia === Number(valor) ? null : Number(valor);
   if (acao === "semana-escolher") {
     const [dia, id] = valor.split(":");
-    if (dia !== undefined && id && RECEITAS.some((r) => r.id === id)) {
+    if (dia !== undefined && id && receitaPorId(id)) {
       semana.dias[Number(dia)] = id;
       salvar("dpf-semana", semana);
       semanaMensagem = `${DIAS_SEMANA[Number(dia)]} atualizado.`;
@@ -1874,7 +2317,7 @@ app.addEventListener("click", (evento) => {
   }
   if (acao === "semana-lista") {
     const receitasSemana = semana.dias
-      .map((id) => RECEITAS.find((r) => r.id === id))
+      .map((id) => (id ? receitaPorId(id) : undefined))
       .filter((r): r is Recipe => Boolean(r));
     const novos = listaDaSemana(receitasSemana, nomeIngrediente, listaCompras.map((item) => item.texto));
     if (novos.length) {
@@ -1949,8 +2392,9 @@ app.addEventListener("click", (evento) => {
   if (acao === "apagar-cancelar") confirmarApagar = false;
   if (acao === "apagar-dados") {
     pararMaosLivres();
-    ["dpf-favoritas", "dpf-historico", "dpf-lista", "dpf-validacoes", "dpf-semana", "dpf-perfil", "dpf-preferencias"]
+    ["dpf-favoritas", "dpf-historico", "dpf-lista", "dpf-validacoes", "dpf-semana", "dpf-perfil", "dpf-preferencias", "dpf-minhas-receitas"]
       .forEach((chave) => localStorage.removeItem(chave));
+    limparReceitasImportadas(localStorage);
     // Apagar tudo daqui também esquece o código e os carimbos, para a
     // sincronização não trazer os dados de volta neste aparelho. A cópia
     // no servidor continua (o aviso de confirmação diz isso antes).
@@ -1976,7 +2420,204 @@ app.addEventListener("click", (evento) => {
     perfilMensagem = "";
     semanaMensagem = "";
     validacaoMensagem = "";
-    mensagem = "Tudo apagado deste navegador: favoritas, histórico, lista, cardápio, perfil, preferências e testes.";
+    minhasReceitas = [];
+    receitasImportadas = [];
+    importadaAberta = undefined;
+    rascunhoMinha = null;
+    minhasMensagem = "";
+    minhasErros = [];
+    confirmarExcluirMinha = "";
+    importarMensagem = "";
+    importarLinkTexto = "";
+    importarTextoColado = "";
+    mensagem = "Tudo apagado deste navegador: favoritas, histórico, lista, cardápio, perfil, preferências, testes, suas receitas e sua coleção pessoal importada.";
+  }
+
+  /* --- Minhas receitas --- */
+  if (acao === "minha-nova") {
+    rascunhoMinha = novoRascunhoMinha();
+    minhasErros = [];
+    minhasMensagem = "";
+    buscaIngredienteMinha = "";
+    confirmarExcluirMinha = "";
+  }
+  if (acao === "minha-editar") {
+    const existente = minhasReceitas.find((r) => r.id === valor);
+    if (existente) {
+      fecharReceita();
+      importadaAberta = undefined;
+      aba = "mais";
+      rascunhoMinha = novoRascunhoMinha(existente);
+      minhasErros = [];
+      minhasMensagem = "";
+      buscaIngredienteMinha = "";
+      confirmarExcluirMinha = "";
+    }
+  }
+  if (acao === "minha-cancelar") {
+    rascunhoMinha = null;
+    minhasErros = [];
+  }
+  if (acao === "minha-refeicao" && rascunhoMinha) {
+    const refeicao = valor as Meal;
+    if (rascunhoMinha.refeicoes.has(refeicao)) rascunhoMinha.refeicoes.delete(refeicao);
+    else rascunhoMinha.refeicoes.add(refeicao);
+  }
+  if (acao === "minha-ingrediente" && rascunhoMinha) {
+    const ingrediente = INGREDIENTE_POR_ID.get(valor);
+    if (ingrediente) {
+      const jaTem = rascunhoMinha.ingredientes.some((i) => i.ingredienteId === valor);
+      if (jaTem) {
+        rascunhoMinha.ingredientes = rascunhoMinha.ingredientes
+          .filter((i) => i.ingredienteId !== valor);
+        if (rascunhoMinha.principalId === valor) rascunhoMinha.principalId = "";
+      } else {
+        rascunhoMinha.ingredientes.push({
+          ingredienteId: valor,
+          quantidade: String(ingrediente.quantidadeExemplo).replace(".", ","),
+          unidade: ingrediente.unidade,
+          essencial: true,
+        });
+        // Primeiro ingrediente vira o principal sugerido; dá para trocar.
+        if (!rascunhoMinha.principalId) rascunhoMinha.principalId = valor;
+      }
+    }
+  }
+  if (acao === "minha-remover-ingrediente" && rascunhoMinha) {
+    rascunhoMinha.ingredientes = rascunhoMinha.ingredientes
+      .filter((i) => i.ingredienteId !== valor);
+    if (rascunhoMinha.principalId === valor) rascunhoMinha.principalId = "";
+  }
+  if (acao === "minha-foto-remover" && rascunhoMinha) {
+    delete rascunhoMinha.fotoDataUrl;
+  }
+  if (acao === "minha-salvar" && rascunhoMinha) {
+    const rascunho = rascunhoMinha;
+    const entrada = {
+      titulo: rascunho.titulo,
+      minutos: Number(rascunho.minutos),
+      porcoes: Number(rascunho.porcoes),
+      dificuldade: rascunho.dificuldade,
+      panelas: Number(rascunho.panelas),
+      refeicoes: [...rascunho.refeicoes],
+      principalId: rascunho.principalId,
+      ingredientes: rascunho.ingredientes.map((item) => ({
+        ingredienteId: item.ingredienteId,
+        quantidade: Number(item.quantidade.replace(",", ".")),
+        unidade: item.unidade,
+        essencial: item.essencial,
+      })),
+      passos: rascunho.passos.split("\n"),
+      observacao: rascunho.observacao,
+      ...(rascunho.fotoDataUrl ? { fotoDataUrl: rascunho.fotoDataUrl } : {}),
+    };
+    const existente = rascunho.editandoId
+      ? minhasReceitas.find((r) => r.id === rascunho.editandoId)
+      : undefined;
+    const resultado = existente
+      ? atualizarMinhaReceita(existente, entrada)
+      : criarMinhaReceita(entrada);
+    if (!resultado.ok) {
+      minhasErros = resultado.erros.map((erro) => erro.mensagem);
+      minhasMensagem = "";
+    } else if (gravarMinhasReceitas(
+      inserirOuSubstituirMinhaReceita(minhasReceitas, resultado.receita),
+    )) {
+      minhasErros = [];
+      minhasMensagem = existente
+        ? `“${resultado.receita.titulo}” atualizada.`
+        : `“${resultado.receita.titulo}” guardada. Ela já entra nos resultados quando você marcar os ingredientes.`;
+      rascunhoMinha = null;
+      buscaIngredienteMinha = "";
+    }
+  }
+  if (acao === "minha-excluir") {
+    if (confirmarExcluirMinha !== valor) {
+      // Primeiro toque só arma a confirmação, dentro do app.
+      confirmarExcluirMinha = valor;
+    } else {
+      const excluida = minhasReceitas.find((r) => r.id === valor);
+      if (gravarMinhasReceitas(removerMinhaReceita(minhasReceitas, valor))) {
+        // Limpa referências para a receita não virar fantasma nas telas.
+        if (favoritas.delete(valor)) salvar("dpf-favoritas", [...favoritas]);
+        if (semana.dias.includes(valor)) {
+          semana = { ...semana, dias: semana.dias.map((id) => (id === valor ? null : id)) };
+          salvar("dpf-semana", semana);
+        }
+        if (historico.some((registro) => registro.receitaId === valor)) {
+          historico = historico.filter((registro) => registro.receitaId !== valor);
+          salvar("dpf-historico", historico);
+        }
+        if (receitaAberta?.id === valor) fecharReceita();
+        minhasMensagem = excluida
+          ? `“${excluida.titulo}” excluída deste aparelho.`
+          : "Receita excluída deste aparelho.";
+      }
+      confirmarExcluirMinha = "";
+    }
+  }
+  if (acao === "minha-excluir-cancelar") confirmarExcluirMinha = "";
+  if (acao === "minhas-exportar") {
+    baixarArquivo("da-pra-fazer-minhas-receitas.json", exportarMinhasReceitas(minhasReceitas));
+    minhasMensagem = "Arquivo com suas receitas baixado (JSON), foto incluída.";
+  }
+
+  /* --- Coleção pessoal importada por link --- */
+  if (acao === "importar-link") {
+    if (!importarOcupado) {
+      importarOcupado = true;
+      importarMensagem = "";
+      renderizar();
+      void importarReceitaPorLink(importarLinkTexto, { armazenamento: localStorage })
+        .then((resultado) => {
+          importarOcupado = false;
+          receitasImportadas = lerReceitasImportadas(localStorage);
+          if (resultado.ok) {
+            importarLinkTexto = "";
+            importarMensagem =
+              `“${resultado.receita.titulo}” guardada na sua coleção pessoal. ` +
+              "Ela aparece nos resultados quando você marcar os ingredientes.";
+          } else {
+            importarMensagem = resultado.mensagem;
+          }
+          renderizar();
+        });
+    }
+    return;
+  }
+  if (acao === "importar-texto") {
+    const resultado = importarReceitaPorTexto(importarTextoColado, {
+      armazenamento: localStorage,
+    });
+    receitasImportadas = lerReceitasImportadas(localStorage);
+    if (resultado.ok) {
+      importarTextoColado = "";
+      importarMensagem =
+        `“${resultado.receita.titulo}” guardada na sua coleção pessoal. ` +
+        "Ela aparece nos resultados quando você marcar os ingredientes.";
+    } else {
+      importarMensagem = resultado.mensagem;
+    }
+  }
+  if (acao === "receita-importada") {
+    const receita = receitasImportadas.find((r) => r.id === valor);
+    if (receita) {
+      fecharReceita();
+      importadaAberta = receita;
+    }
+  }
+  if (acao === "fechar-importada") {
+    importadaAberta = undefined;
+    aba = "mais";
+  }
+  if (acao === "remover-importada") {
+    const removida = receitasImportadas.find((r) => r.id === valor);
+    removerReceitaImportada(localStorage, valor);
+    receitasImportadas = lerReceitasImportadas(localStorage);
+    if (importadaAberta?.id === valor) importadaAberta = undefined;
+    importarMensagem = removida
+      ? `“${removida.titulo}” removida da sua coleção pessoal.`
+      : "Receita removida da sua coleção pessoal.";
   }
   const culinaria = document.querySelector<HTMLSelectElement>("#culinaria")?.value;
   const uf = document.querySelector<HTMLSelectElement>("#uf")?.value;
@@ -1995,7 +2636,7 @@ app.addEventListener("click", (evento) => {
 function sincronizarComHash(): void {
   const id = idDaHash(location.hash);
   if (id && receitaAberta?.id !== id) {
-    const receita = RECEITAS.find((r) => r.id === id);
+    const receita = receitaPorId(id);
     if (receita) {
       pararMaosLivres();
       receitaAberta = receita;

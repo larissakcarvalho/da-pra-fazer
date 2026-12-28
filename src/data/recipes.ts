@@ -14,6 +14,9 @@
  */
 import type { Meal, Recipe, RecipeIngredient } from "../types.js";
 import { DETALHES_RECEITAS } from "./detalhes-receitas.js";
+import { RECEITAS_EXPANSAO } from "./receitas-expansao.js";
+import { RECEITAS_BASE_ABERTA } from "./receitas-base-aberta.js";
+import { RECEITAS_CAMADAS } from "./receitas-camadas.js";
 
 /**
  * Quantidade padrão de cada ingrediente para 2 porções, com unidade realista
@@ -392,5 +395,15 @@ const DEFINICOES: ReceitaCurta[] = [
   {"titulo": "Iogurte com frutas e castanha", "culinaria": "brasileira do dia a dia", "refeicoes": ["cafe-da-manha", "lanche"], "minutos": 8, "principalId": "iogurte", "essenciais": ["banana", "maca", "castanha", "mel"], "opcionais": ["morango", "uva", "pera", "manga", "melancia", "geleia"], "adaptada": false},
 ];
 
-/** Todas as receitas disponíveis para busca e combinação. */
-export const RECEITAS: Recipe[] = DEFINICOES.map(montar);
+/**
+ * Todas as receitas disponíveis para busca e combinação: a base
+ * principal (109), a expansão do dia a dia brasileiro (64), o lote
+ * da base aberta adaptado do Based Cooking (5) e o lote das camadas
+ * regional/fitness (12) — 190 no total.
+ */
+export const RECEITAS: Recipe[] = [
+  ...DEFINICOES.map(montar),
+  ...RECEITAS_EXPANSAO,
+  ...RECEITAS_BASE_ABERTA,
+  ...RECEITAS_CAMADAS,
+];

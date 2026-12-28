@@ -367,12 +367,12 @@ main.com-barra { padding-bottom: 8rem; }
 .selecoes { display: grid; gap: 0.9rem; }
 .campo { display: block; margin-bottom: 0.9rem; }
 .campo > span { display: block; font-weight: 850; font-size: 0.94rem; margin-bottom: 0.4rem; color: var(--verde-escuro); }
-.campo select, .campo input {
+.campo select, .campo input, .campo textarea {
   width: 100%; min-height: 3.3rem; padding: 0.7rem 1rem;
   border: 2px solid var(--linha); border-radius: 1rem;
   background: var(--creme); color: var(--tinta); font-size: 1rem;
 }
-.campo select:focus, .campo input:focus {
+.campo select:focus, .campo input:focus, .campo textarea:focus {
   outline: none; border-color: var(--verde); background: #fff;
   box-shadow: 0 0 0 4px rgb(23 102 58 / 0.15);
 }
@@ -1117,3 +1117,210 @@ footer strong { color: var(--tinta); font-size: 1.06rem; }
 }
 .faltante-item .tenho-botao { min-height: 1.85rem; padding: 0.18rem 0.65rem; font-size: 0.8rem; }
 .camada .mostrar-mais { margin-top: 0.9rem; }
+
+
+/* ---------- Minhas receitas e coleção pessoal importada ---------- */
+
+/* Selo das receitas cadastradas pela pessoa, no card, detalhe e lista */
+.selo-sua-receita {
+  display: inline-block; font-size: 0.78rem; font-weight: 900;
+  letter-spacing: 0.03em; padding: 0.3rem 0.75rem; border-radius: 999px;
+  background: var(--laranja); color: #fff; vertical-align: middle;
+}
+.receita-topo .selo-sua-receita { margin-right: auto; }
+
+/* Lista de receitas próprias na aba Mais */
+.minhas-lista { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; gap: 0.9rem; }
+.minha-receita-item {
+  display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.95rem;
+  background: var(--creme); border: 1px solid var(--linha);
+  border-radius: 1.4rem; padding: 0.85rem;
+}
+.minha-thumb { min-width: 0; }
+.minha-thumb .receita-arte {
+  margin: 0; height: 100%; min-height: 6.5rem;
+  border: 1px solid var(--linha); border-radius: 1rem; overflow: hidden;
+}
+.minha-thumb .receita-arte img { height: 100%; min-height: 6.5rem; }
+.minha-thumb .receita-arte-selo { right: 0.4rem; bottom: 0.4rem; font-size: 0.62rem; }
+.minha-resumo { min-width: 0; }
+.minha-resumo > strong { font-size: 1.08rem; color: var(--verde-escuro); }
+.minha-resumo .meta-pilulas { margin-top: 0.5rem; }
+.minha-item-acoes { grid-template-columns: auto auto auto; justify-content: start; }
+.minha-excluir-confirmar { border-color: #d63c2f; color: #b3261e; }
+.minhas-acoes { grid-template-columns: 1fr auto auto; }
+.minhas-acoes label.botao { display: inline-flex; align-items: center; justify-content: center; }
+
+/* Formulário de receita própria */
+.minha-formulario { margin-top: 1rem; }
+.minha-formulario h4 {
+  margin: 0 0 1rem; font-family: var(--display); font-size: 1.3rem;
+  font-weight: 800; color: var(--verde-escuro);
+}
+.minha-numeros { grid-template-columns: repeat(2, 1fr); }
+.minha-busca { margin-bottom: 0.7rem; }
+.minha-candidatos { margin-bottom: 0.4rem; }
+.minha-ingredientes { list-style: none; margin: 0.8rem 0 0; padding: 0; display: grid; gap: 0.6rem; }
+.minha-ingrediente-item {
+  display: flex; flex-wrap: wrap; align-items: end; gap: 0.55rem 0.8rem;
+  background: var(--creme); border: 1px solid var(--linha);
+  border-radius: 1.1rem; padding: 0.75rem 0.85rem;
+}
+.minha-ingrediente-item > strong { flex: 1 1 100%; color: var(--verde-escuro); }
+.minha-quantidade, .minha-unidade { display: grid; gap: 0.25rem; }
+.minha-quantidade > span, .minha-unidade > span {
+  font-size: 0.78rem; font-weight: 850; color: var(--tinta-suave);
+}
+.minha-quantidade input, .minha-unidade input {
+  min-height: 2.9rem; padding: 0.55rem 0.8rem;
+  border: 2px solid var(--linha); border-radius: 0.85rem;
+  background: #fff; color: var(--tinta); font-size: 1rem;
+}
+.minha-quantidade input { width: 5.5rem; }
+.minha-unidade input { width: 8rem; }
+.minha-quantidade input:focus, .minha-unidade input:focus {
+  outline: none; border-color: var(--verde);
+  box-shadow: 0 0 0 4px rgb(23 102 58 / 0.15);
+}
+.minha-essencial, .minha-principal {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  min-height: 2.9rem; font-weight: 800; font-size: 0.92rem;
+  color: var(--verde-escuro); cursor: pointer;
+}
+.minha-essencial input, .minha-principal input {
+  width: 1.35rem; height: 1.35rem; accent-color: var(--verde); flex: none;
+}
+.minha-foto-previa {
+  width: 100%; max-height: 15rem; object-fit: cover;
+  border-radius: 1.1rem; border: 1px solid var(--linha); display: block;
+  margin-bottom: 0.7rem;
+}
+.minha-foto-botao { display: inline-flex; align-items: center; justify-content: center; margin-top: 0.4rem; }
+.minha-erros ul { margin: 0.45rem 0 0; padding-left: 1.2rem; }
+.minha-acoes { grid-template-columns: 1fr auto; }
+
+/* Importar receita por link (HTML pronto de importar-link.ts) */
+.importar-secao { margin: 1.1rem 0; }
+.importar-ocupado .importar-receita { opacity: 0.75; }
+.importar-receita {
+  border-radius: 2rem; padding: 1.6rem 1.45rem; margin: 0;
+}
+.importar-receita h2 {
+  display: flex; align-items: center; gap: 0.6rem;
+  margin: 0 0 1rem; font-size: 1.55rem; font-weight: 800;
+  letter-spacing: -0.02em; color: #1c2b1a;
+}
+.importar-receita p { color: #687568; font-size: 1.02rem; line-height: 1.55; }
+.importar-aviso {
+  background: #fff0df; border: 1.5px solid rgb(242 118 46 / 0.55);
+  border-radius: 1.1rem; padding: 0.9rem 1.05rem; margin: 1rem 0 0;
+  color: var(--tinta); font-size: 0.97rem; line-height: 1.5;
+}
+.importar-campo { display: grid; gap: 0.7rem; margin-top: 1rem; }
+.importar-campo > span {
+  font-weight: 850; font-size: 0.94rem; color: var(--verde-escuro);
+}
+.importar-campo input, .importar-campo textarea {
+  width: 100%; box-sizing: border-box;
+  min-height: 3.3rem; padding: 0.7rem 1rem;
+  border: 2px solid var(--linha); border-radius: 1rem;
+  background: var(--creme); color: var(--tinta); font-size: 1rem;
+}
+.importar-campo textarea { resize: vertical; line-height: 1.45; }
+.importar-campo input:focus, .importar-campo textarea:focus {
+  outline: none; border-color: var(--verde); background: #fff;
+  box-shadow: 0 0 0 4px rgb(23 102 58 / 0.15);
+}
+.importar-receita > button, .importar-colar > button { width: 100%; justify-content: center; }
+.importar-colar > button {
+  background: var(--verde); color: #fff; border: 0;
+  box-shadow: 0 8px 20px rgb(23 102 58 / 0.3);
+}
+.importar-colar { margin-top: 1.1rem; }
+.importar-colar summary {
+  cursor: pointer; font-weight: 850; color: var(--verde-escuro);
+  padding: 0.45rem 0;
+}
+.importar-colar .importar-campo { margin-top: 0.7rem; }
+
+/* Coleção pessoal: lista na aba Mais e cards nos resultados */
+.importar-colecao { margin-top: 1.1rem; }
+.importar-colecao.painel { border-radius: 2rem; padding: 1.6rem 1.45rem; }
+.importar-colecao > h2 {
+  margin: 0 0.2rem 0.8rem; font-size: 1.45rem; font-weight: 800;
+  color: var(--verde-escuro);
+}
+.importar-colecao.painel > h2 { margin: 0 0 0.8rem; }
+.importar-colecao .importar-aviso { margin: 0 0 1rem; }
+.receita-importada {
+  position: relative; overflow: hidden;
+  display: flex; flex-direction: column; gap: 0.55rem;
+  background: var(--papel); border: 1px solid var(--linha);
+  border-radius: var(--raio); padding: 1.1rem 1.15rem;
+  box-shadow: var(--sombra); margin-bottom: 1rem;
+}
+.grade .receita-importada { margin-bottom: 0; }
+.receita-importada h3, .receita-importada h4 {
+  margin: 0; font-size: 1.3rem; font-weight: 800; line-height: 1.15;
+  color: var(--tinta);
+}
+.importada-selo {
+  align-self: flex-start; display: inline-block;
+  font-size: 0.78rem; font-weight: 900; letter-spacing: 0.03em;
+  padding: 0.32rem 0.8rem; border-radius: 999px;
+  background: var(--verde-claro); color: var(--verde-escuro);
+  border: 1px solid var(--linha-verde);
+}
+.importada-fonte { margin: 0; color: var(--tinta-suave); font-size: 0.92rem; overflow-wrap: anywhere; }
+.importada-fonte a { color: var(--verde-escuro); font-weight: 800; }
+.receita-importada p { margin: 0; color: var(--tinta-suave); font-size: 0.98rem; }
+.importada-acoes { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.35rem; }
+.importada-acoes button {
+  min-height: 2.9rem; padding: 0.6rem 1.2rem; border-radius: 999px;
+  border: 2px solid var(--linha-verde); background: var(--creme);
+  color: var(--verde-escuro); font-weight: 900; font-size: 0.95rem;
+  cursor: pointer; transition: transform 0.14s ease, background 0.14s ease;
+}
+.importada-acoes button:first-child {
+  background: var(--laranja); border-color: var(--laranja); color: #fff;
+  box-shadow: 0 8px 20px rgb(242 118 46 / 0.3);
+}
+.importada-acoes button:active { transform: scale(0.97); }
+.importada-reconhecido { color: var(--verde-escuro); font-weight: 750; }
+.importada-nao-reconhecido { color: var(--laranja-forte); font-weight: 750; }
+
+/* Detalhe da receita importada */
+.importada-detalhe-pagina .importada-detalhe {
+  background: var(--papel); border: 1px solid var(--linha);
+  border-radius: var(--raio); box-shadow: var(--sombra);
+  padding: 1.4rem 1.3rem; margin-top: 0.9rem;
+}
+.importada-detalhe h2 {
+  margin: 0.6rem 0 0.4rem; font-size: clamp(1.7rem, 7vw, 2.4rem);
+  font-weight: 800; color: var(--verde-escuro); line-height: 1.1;
+}
+.importada-detalhe h3 {
+  margin: 1.4rem 0 0.6rem; font-size: 1.2rem; font-weight: 800;
+  color: var(--verde-escuro);
+}
+.importada-detalhe p { color: var(--tinta-suave); }
+.importada-foto {
+  width: 100%; max-height: 18rem; object-fit: cover;
+  border-radius: 1.3rem; border: 1px solid var(--linha);
+  display: block; margin-top: 1rem;
+}
+.importada-ingredientes, .importada-passos { margin: 0; padding-left: 1.35rem; }
+.importada-ingredientes li, .importada-passos li {
+  margin-bottom: 0.5rem; line-height: 1.5; overflow-wrap: anywhere;
+}
+.importada-passos li::marker { color: var(--laranja-forte); font-weight: 900; }
+
+@media (max-width: 480px) {
+  .minha-receita-item { grid-template-columns: 5.2rem 1fr; }
+  .minhas-acoes { grid-template-columns: 1fr 1fr; }
+  .minhas-acoes > :first-child { grid-column: 1 / -1; }
+  .minha-numeros { grid-template-columns: 1fr 1fr; }
+}
+.selo.importada { background: var(--verde-claro); color: var(--verde-escuro); }
+.receita-importada .receita-topo { justify-content: space-between; }
+.importada-detalhe > button { margin-top: 1rem; }

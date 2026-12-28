@@ -12,7 +12,8 @@
  * os dados sincronizados; trate o código como senha.
  *
  * Conflito entre aparelhos: última escrita vence, por coleção. Cada
- * coleção (favoritas, lista, histórico, semana, perfil, preferências)
+ * coleção (favoritas, lista, histórico, semana, perfil, preferências
+ * e minhas receitas — estas sem a foto, que fica no aparelho)
  * carrega o carimbo de quando mudou neste aparelho; na mesclagem, a
  * versão com carimbo mais novo vence aquela coleção inteira, sem
  * misturar itens das duas. Empate de carimbo mantém a versão local.
@@ -34,6 +35,12 @@ import {
   type RegistroFeita,
   type Semana,
 } from "./interface.js";
+import {
+  daSincronizacao,
+  paraSincronizacao,
+  sanitizarMinhasReceitas,
+  type MinhaReceitaSincronizavel,
+} from "./minhas-receitas.js";
 
 /** Coleções que podem sair do aparelho. Sessões de teste ficam fora. */
 export const COLECOES_SINCRONIZAVEIS = [
@@ -43,6 +50,7 @@ export const COLECOES_SINCRONIZAVEIS = [
   "semana",
   "perfil",
   "preferencias",
+  "minhas-receitas",
 ] as const;
 
 export type ColecaoSincronizavel = (typeof COLECOES_SINCRONIZAVEIS)[number];
@@ -55,6 +63,7 @@ export const CHAVE_LOCAL_DA_COLECAO: Record<ColecaoSincronizavel, string> = {
   semana: "dpf-semana",
   perfil: "dpf-perfil",
   preferencias: "dpf-preferencias",
+  "minhas-receitas": "dpf-minhas-receitas",
 };
 
 /** Onde o código fica guardado neste aparelho (só se a pessoa ativar). */
@@ -62,8 +71,14 @@ export const CHAVE_CODIGO = "dpf-sincronizacao-codigo";
 /** Carimbos de última alteração de cada coleção neste aparelho. */
 export const CHAVE_CARIMBOS = "dpf-sincronizacao-carimbos";
 
-/** Teto do pacote enviado; o servidor aplica o mesmo limite. */
-export const TAMANHO_MAXIMO_PACOTE_BYTES = 64 * 1024;
+/**
+ * Teto do pacote enviado; o servidor aplica limite compatível.
+ * Subiu de 64 KB para 256 KB com a coleção minhas-receitas: até 100
+ * receitas próprias sem foto (a foto nunca viaja) ocupam bem mais
+ * que as coleções antigas, e estourar o teto desligaria a
+ * sincronização inteira de quem cadastrou muitas receitas.
+ */
+export const TAMANHO_MAXIMO_PACOTE_BYTES = 256 * 1024;
 
 /** Dados já limpos de cada coleção, no formato que a tela já usa. */
 export interface DadosPorColecao {
@@ -74,6 +89,8 @@ export interface DadosPorColecao {
   /** Null quando não há perfil consentido: sincroniza a ausência. */
   perfil: Perfil | null;
   preferencias: Preferencias;
+  /** Receitas próprias SEM a foto: ela mora só no aparelho. */
+  "minhas-receitas": MinhaReceitaSincronizavel[];
 }
 
 /** Uma coleção com o carimbo de quando ela mudou pela última vez. */
@@ -295,6 +312,12 @@ export function limparColecao<C extends ColecaoSincronizavel>(
     }
     case "preferencias":
       return sanitizarPreferencias(bruto) as DadosPorColecao[C];
+    case "minhas-receitas":
+      // paraSincronizacao sanitiza item a item e tira a foto de cada
+      // receita: foto de receita própria nunca sai do aparelho.
+      return (Array.isArray(bruto)
+        ? paraSincronizacao(sanitizarMinhasReceitas(bruto))
+        : undefined) as DadosPorColecao[C] | undefined;
   }
 }
 
@@ -367,6 +390,23 @@ export function aplicarPacote(
     if (dados === undefined) continue;
     if (colecao === "perfil" && dados === null) {
       armazenamento.removeItem(CHAVE_LOCAL_DA_COLECAO.perfil);
+    } else if (colecao === "minhas-receitas") {
+      // O pacote não traz foto (ela nunca viaja): ao aplicar, devolve
+      // a foto local de cada receita conhecida, para sincronizar
+      // nunca apagar a foto deste aparelho.
+      let locais: unknown = [];
+      try {
+        locais = JSON.parse(
+          armazenamento.getItem(CHAVE_LOCAL_DA_COLECAO["minhas-receitas"]) ?? "[]",
+        ) as unknown;
+      } catch {
+        locais = [];
+      }
+      const comFotoLocal = daSincronizacao(dados, sanitizarMinhasReceitas(locais));
+      armazenamento.setItem(
+        CHAVE_LOCAL_DA_COLECAO[colecao],
+        JSON.stringify(comFotoLocal),
+      );
     } else {
       armazenamento.setItem(CHAVE_LOCAL_DA_COLECAO[colecao], JSON.stringify(dados));
     }

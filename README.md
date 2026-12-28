@@ -38,10 +38,22 @@ navegador, e instalável na tela inicial do celular (PWA).
   pescetariano, sem glúten, sem leite, sem lactose, sem ovo e sem açúcar.
 - **Espaço de temperos em cada receita:** quantidade, momento de uso,
   essencial ou opcional e substituições.
-- **109 receitas** com redação própria: uma de cada estado brasileiro e do
-  DF, massas italianas fáceis em destaque, quatro receitas de cada outra
-  culinária incluída e um conjunto brasileiro do dia a dia. Versões rápidas
-  de pratos tradicionais são rotuladas como adaptadas.
+- **190 receitas** com redação própria: base principal com uma de cada
+  estado brasileiro e do DF e culinárias do mundo, expansão brasileira do
+  dia a dia, regional de verdade com Ceará primeiro (baião, peixada,
+  cuscuz com ovo e queijo coalho, mungunzá salgado), proteicas rápidas e
+  versões sem glúten/sem leite, e 5 receitas adaptadas de dados factuais
+  do Based Cooking (domínio público/The Unlicense, passos reescritos).
+  Versões rápidas de pratos tradicionais são rotuladas como adaptadas.
+- **Minhas receitas:** cadastro das receitas da própria pessoa (começa
+  vazio), com foto opcional do aparelho, exportar/importar JSON e entrada
+  nos resultados pelo mesmo matching estrito, sem calorias inventadas.
+- **Importar receita por link:** coleção pessoal de uso próprio, guardada
+  só neste aparelho e cruzada com os itens marcados nos resultados; nunca
+  entra no catálogo nem na sincronização.
+- **Sincronização opcional sem cadastro:** código secreto liga favoritas,
+  lista, histórico, cardápio, perfil, preferências e minhas receitas
+  (sem a foto) entre aparelhos. Desligada por padrão.
 - Favoritas, lista de compras compartilhável, cardápio da semana, fonte
   grande e alto contraste.
 - **Instalável (PWA):** manifest, ícones próprios e service worker com rede
@@ -80,9 +92,15 @@ src/
   types.ts              Tipos centrais do domínio
   data/
     ingredients.ts      Catálogo completo de ingredientes
-    recipes.ts          Base de receitas com redação própria
+    recipes.ts          Catálogo completo (base + expansão + base aberta + camadas)
+    receitas-expansao.ts / detalhes-expansao.ts   Dia a dia brasileiro
+    receitas-base-aberta.ts / detalhes-base-aberta.ts  Based Cooking adaptado
+    receitas-camadas.ts / detalhes-camadas.ts   Regional e fitness/restrições
   lib/
     matching.ts         Motor de combinação e filtros
+    importar-link.ts    Coleção pessoal importada por link/texto
+    minhas-receitas.ts  Receitas cadastradas pela pessoa
+    sincronizacao.ts    Sincronização opcional por código secreto
     analytics.ts        Eventos mínimos de uso, sem dados pessoais
   main.ts               Interface em etapas
   styles.css            Identidade visual verde, laranja e creme
@@ -119,9 +137,11 @@ antes de sair do navegador. O aviso equivalente para quem usa está na aba
 
 ## Limites honestos desta versão
 
-- Não há conta, sincronização externa nem cobrança real. O endereço atual
-  ainda é o subdomínio da Vercel; domínio próprio é um passo futuro.
-- Favoritos, lista e sessões de validação ficam no navegador da pessoa.
+- Não há conta nem cobrança real. O endereço atual ainda é o subdomínio
+  da Vercel; domínio próprio é um passo futuro.
+- Favoritos, lista, sessões de validação, minhas receitas e a coleção
+  pessoal importada ficam no navegador da pessoa; a sincronização
+  opcional por código secreto é a única exceção, e só quando ativada.
 - A foto da geladeira é para conferência manual; nenhum item é aplicado sem
   confirmação.
 - Voz e mãos livres dependem do navegador e da permissão de microfone.

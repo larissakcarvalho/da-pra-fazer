@@ -10,6 +10,9 @@
  * foto de categoria como se fosse do prato.
  */
 import type { Recipe } from "../types.js";
+import { FOTOS_PRATO_EXPANSAO } from "../data/receitas-expansao.js";
+import { FOTOS_PRATO_BASE_ABERTA } from "../data/receitas-base-aberta.js";
+import { FOTOS_PRATO_CAMADAS } from "../data/receitas-camadas.js";
 
 /** Categorias de imagem disponíveis em assets/receitas/. */
 export type RecipeImageCategory =
@@ -51,9 +54,24 @@ const DESCRICAO: Record<RecipeImageCategory, string> = {
 };
 
 /** Principais que são peixe/frutos do mar: nunca mostram frango ou carne. */
-const PEIXES = new Set(["peixe", "atum", "sardinha", "bacalhau", "tambaqui", "pacu", "sururu"]);
+const PEIXES = new Set([
+  "peixe", "atum", "sardinha", "bacalhau", "tambaqui", "pacu", "sururu",
+  "tilapia", "pescada", "salmao", "pirarucu", "lula", "polvo", "marisco",
+  "caranguejo",
+]);
 const CAMAROES = new Set(["camarao"]);
-const CARNES = new Set(["carne", "carne-moida", "carne-de-sol", "linguica", "bacon"]);
+/** Cortes de frango e aves: a foto de frango serve para todos eles. */
+const FRANGOS = new Set([
+  "frango", "frango-inteiro", "peito-frango", "coxa-frango", "sobrecoxa",
+  "asa-frango", "frango-desfiado", "peru", "pato",
+]);
+const CARNES = new Set([
+  "carne", "carne-moida", "carne-de-sol", "linguica", "bacon", "acem",
+  "contrafile", "alcatra", "patinho", "musculo", "costela-bovina",
+  "fraldinha", "picanha", "file-mignon", "lombo-suino", "pernil",
+  "costelinha-suina", "bisteca-suina", "paio", "cordeiro", "bode",
+  "salsicha", "presunto", "mortadela",
+]);
 const DOCES = new Set(["leite-condensado", "creme-de-leite", "chocolate"]);
 
 /**
@@ -86,15 +104,20 @@ export function categoriaImagemReceita(r: Recipe): RecipeImageCategory {
   // Brasileira e dia a dia: pelo ingrediente principal.
   if (CAMAROES.has(r.principalId)) return "camarao";
   if (PEIXES.has(r.principalId)) return "peixe";
-  if (r.principalId === "frango") {
+  if (FRANGOS.has(r.principalId)) {
     return r.refeicoes.includes("lanche") && !r.refeicoes.includes("almoco") ? "lanche" : "frango";
   }
   if (CARNES.has(r.principalId)) return "carne";
-  if (["feijao", "feijao-fradinho", "lentilha", "grao-de-bico"].includes(r.principalId)) return "feijao";
+  if (["feijao", "feijao-fradinho", "feijao-preto", "feijao-carioca", "lentilha", "grao-de-bico"].includes(r.principalId)) return "feijao";
   if (r.principalId === "ovo") return "ovo";
-  if (["arroz", "arroz-cozido"].includes(r.principalId)) return "arroz-brasileiro";
-  if (r.principalId === "macarrao") return "massa-italiana";
-  if (["cuscuz", "tapioca", "aveia", "banana", "iogurte"].includes(r.principalId)) return "cafe-da-manha";
+  // Farofa é acompanhamento brasileiro: a foto do arroz soltinho
+  // combina mais que a do feijão escuro.
+  if (["arroz", "arroz-cozido", "farinha-mandioca"].includes(r.principalId)) return "arroz-brasileiro";
+  if (["macarrao", "macarrao-instantaneo"].includes(r.principalId)) return "massa-italiana";
+  // Batata e raízes: a foto da tortilla espanhola de batata é a mais
+  // próxima entre as categorias existentes.
+  if (["batata", "batata-doce", "mandioca", "mandioquinha", "inhame"].includes(r.principalId)) return "europeia";
+  if (["cuscuz", "tapioca", "aveia", "banana", "iogurte", "farinha-trigo", "fuba", "polvilho", "maca", "mamao"].includes(r.principalId)) return "cafe-da-manha";
   if (r.refeicoes.includes("lanche") && !r.refeicoes.includes("almoco")) return "lanche";
   return "salada-vegetariano";
 }
@@ -216,6 +239,11 @@ export const FOTOS_PRATO: ReadonlySet<string> = new Set([
   "vitamina-de-banana-com-aveia",
   "wrap-de-frango-com-alface",
   "yakisoba-de-frango",
+  // Expansão do dia a dia (64), base aberta (5) e camadas
+  // regional/fitness (12, cobertura fechada em 190/190).
+  ...FOTOS_PRATO_EXPANSAO,
+  ...FOTOS_PRATO_BASE_ABERTA,
+  ...FOTOS_PRATO_CAMADAS,
 ]);
 
 /**

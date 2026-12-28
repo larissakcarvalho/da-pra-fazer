@@ -583,6 +583,8 @@ export function pacoteExportacao(dados: {
   semana: Semana;
   preferencias: Preferencias;
   validacoes: SessaoValidacao[];
+  /** Receitas cadastradas pela pessoa, foto incluída (arquivo dela). */
+  minhasReceitas?: unknown[] | undefined;
   exportadoEm: string;
 }): Record<string, unknown> {
   return {
@@ -595,6 +597,7 @@ export function pacoteExportacao(dados: {
     listaDeCompras: dados.lista,
     cardapioDaSemana: dados.semana,
     preferencias: dados.preferencias,
+    minhasReceitas: dados.minhasReceitas ?? [],
     sessoesDeTeste: dados.validacoes,
   };
 }
