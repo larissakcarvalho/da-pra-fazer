@@ -7,16 +7,123 @@
  * 3. Equivalência automática é proibida: peixe não conta como sardinha.
  *    Só substituto explícito e coerente satisfaz item genérico da receita
  *    (patinho conta como "carne", nunca como "carne moída").
+ * 4. Preparo declarado é a única ponte para o item específico: patinho
+ *    marcado como "moído" satisfaz "carne moída" — um item só, contado
+ *    uma vez e nomeado no card. Sem o preparo marcado, não satisfaz.
  */
-import { INGREDIENTES, INGREDIENTE_POR_ID } from "../data/ingredients.js";
+import { INGREDIENTES, INGREDIENTE_POR_ID, normalizarTexto } from "../data/ingredients.js";
 import type {
   Diet,
   MatchResult,
+  Preparo,
+  PreparoUsado,
   Recipe,
   Restriction,
   SearchFilters,
   SelectedIngredient,
 } from "../types.js";
+
+/**
+ * Preparos que mudam o que um corte satisfaz, com os cortes elegíveis.
+ * Moído: só cortes bovinos sem osso (o "carne moída" das receitas é
+ * bovino; lombo suíno moído seria troca de espécie em silêncio).
+ * Desfiado: frango já cozido e desfiado satisfaz "frango desfiado".
+ * "Em cubos" ficou de fora de propósito: nenhuma receita pede item
+ * "em cubos", então seria atributo sem efeito — botão que não faz nada.
+ */
+export const PREPAROS: Record<
+  Preparo,
+  { rotulo: string; satisfazId: string; cortes: readonly string[] }
+> = {
+  moido: {
+    rotulo: "moído",
+    satisfazId: "carne-moida",
+    cortes: [
+      "carne", "contrafile", "alcatra", "patinho", "acem", "musculo",
+      "fraldinha", "picanha", "file-mignon",
+    ],
+  },
+  desfiado: {
+    rotulo: "desfiado",
+    satisfazId: "frango-desfiado",
+    cortes: ["frango", "peito-frango", "coxa-frango", "sobrecoxa"],
+  },
+};
+
+/** Preparos que a pessoa pode declarar para este ingrediente. */
+export function preparosDoIngrediente(ingredienteId: string): Preparo[] {
+  return (Object.keys(PREPAROS) as Preparo[]).filter((preparo) =>
+    PREPAROS[preparo].cortes.includes(ingredienteId),
+  );
+}
+
+/**
+ * Seleção marcada que satisfaz o item da receita pelo preparo
+ * declarado (ex.: patinho com preparo "moído" para "carne-moida").
+ * Corte inelegível ou sem preparo marcado nunca satisfaz.
+ */
+function selecaoPorPreparo(
+  selecionados: SelectedIngredient[],
+  itemReceitaId: string,
+): SelectedIngredient | undefined {
+  return selecionados.find(
+    (selecao) =>
+      selecao.preparo !== undefined
+      && PREPAROS[selecao.preparo].satisfazId === itemReceitaId
+      && PREPAROS[selecao.preparo].cortes.includes(selecao.ingredienteId),
+  );
+}
+
+/**
+ * Oportunidade de preparo para um faltante: a pessoa já marcou um corte
+ * elegível, só não declarou o preparo. A tela oferece "Tenho moído"
+ * em vez de mandar marcar carne moída como segundo item e duplicar a
+ * quantidade do mesmo pedaço de carne.
+ */
+export function oportunidadePreparo(
+  selecionados: SelectedIngredient[],
+  faltanteId: string,
+): { ingredienteId: string; preparo: Preparo } | undefined {
+  for (const selecao of selecionados) {
+    if (selecao.preparo) continue;
+    const preparo = preparosDoIngrediente(selecao.ingredienteId).find(
+      (p) => PREPAROS[p].satisfazId === faltanteId,
+    );
+    if (preparo) return { ingredienteId: selecao.ingredienteId, preparo };
+  }
+  return undefined;
+}
+
+/**
+ * Preparos entendidos numa frase falada, para os itens já reconhecidos:
+ * "patinho moído" declara o preparo no patinho. Só atribui quando há
+ * um único corte elegível daquele preparo na frase (ou todos, se a
+ * palavra vier no plural: "patinho e acém moídos"). "Carne moída"
+ * sozinha não declara nada: ela já é o item carne-moida.
+ */
+export function preparosDaFala(
+  frase: string,
+  idsReconhecidos: string[],
+): Map<string, Preparo> {
+  const texto = ` ${normalizarTexto(frase)} `;
+  const achados = new Map<string, Preparo>();
+  const palavras: [Preparo, RegExp, RegExp][] = [
+    ["moido", /\b(moido|moida)\b/, /\b(moidos|moidas)\b/],
+    ["desfiado", /\b(desfiado|desfiada)\b/, /\b(desfiados|desfiadas)\b/],
+  ];
+  for (const [preparo, singular, plural] of palavras) {
+    const elegiveis = idsReconhecidos.filter((id) =>
+      PREPAROS[preparo].cortes.includes(id),
+    );
+    if (!elegiveis.length) continue;
+    if (plural.test(texto)) {
+      elegiveis.forEach((id) => achados.set(id, preparo));
+    } else if (singular.test(texto) && elegiveis.length === 1) {
+      achados.set(elegiveis[0]!, preparo);
+    }
+  }
+  return achados;
+}
 
 /**
  * Básicos universais de cozinha: quase toda receita pede sal, óleo,
@@ -102,19 +209,41 @@ export function combinarReceitas(
     const faltantesEssenciais: string[] = [];
     const faltantesOpcionais: string[] = [];
     const basicosAssumidos: string[] = [];
+    const preparosUsados: PreparoUsado[] = [];
+    // Um item marcado satisfaz um item da receita, nunca dois: o
+    // patinho moído é um pedaço só de carne, então não pode contar
+    // como "carne moída" e como "carne" na mesma receita duplicando
+    // a quantidade. O principal vem primeiro na lista e fica com ele.
+    const selecoesUsadas = new Set<string>();
     let salvaItemQueVaiVencer = false;
 
     for (const item of receita.ingredientes) {
-      // O item exato ou um substituto explícito dele (corte específico
-      // satisfaz o genérico; o contrário, nunca).
-      const selecao = porId.get(item.ingredienteId)
-        ?? item.substitutos?.map((id) => porId.get(id)).find(Boolean);
+      // O item exato, o preparo declarado que o satisfaz (patinho
+      // moído para carne moída) ou um substituto explícito dele
+      // (corte específico satisfaz o genérico; o contrário, nunca).
+      const porPreparo = selecaoPorPreparo(selecionados, item.ingredienteId);
+      const selecao = [
+        porId.get(item.ingredienteId),
+        porPreparo,
+        ...(item.substitutos ?? []).map((id) => porId.get(id)),
+      ].find(
+        (candidata) =>
+          candidata !== undefined && !selecoesUsadas.has(candidata.ingredienteId),
+      );
       // Quantidade aproximada insuficiente conta como faltante essencial.
       const quantidadeOk =
         selecao?.quantidadeAproximada === undefined ||
         selecao.quantidadeAproximada >= item.quantidade;
       if (selecao && quantidadeOk) {
+        selecoesUsadas.add(selecao.ingredienteId);
         aproveitados.push(selecao.ingredienteId);
+        if (selecao === porPreparo && selecao.preparo) {
+          preparosUsados.push({
+            ingredienteId: selecao.ingredienteId,
+            preparo: selecao.preparo,
+            satisfazId: item.ingredienteId,
+          });
+        }
         if (selecao.usarPrimeiro) salvaItemQueVaiVencer = true;
       } else if (
         item.essencial
@@ -135,12 +264,14 @@ export function combinarReceitas(
 
     // Principal genérico também é satisfeito pelo corte/tipo específico
     // marcado (ex.: principal "frango" com peito marcado); principal
-    // específico (sardinha, carne moída) só pelo item exato.
+    // específico (sardinha) só pelo item exato. Carne moída tem a ponte
+    // do preparo declarado: patinho moído é o principal, nomeado.
     const itemPrincipal = receita.ingredientes.find(
       (i) => i.ingredienteId === receita.principalId,
     );
     const principalFaltando = !porId.has(receita.principalId)
-      && !(itemPrincipal?.substitutos ?? []).some((id) => porId.has(id));
+      && !(itemPrincipal?.substitutos ?? []).some((id) => porId.has(id))
+      && !selecaoPorPreparo(selecionados, receita.principalId);
     // Sem nenhum item marcado aproveitado, a receita não ajuda quem
     // está com a geladeira quase vazia; ela fica fora dos resultados.
     // Básico assumido sozinho não traz receita nenhuma.
@@ -192,13 +323,20 @@ export function combinarReceitas(
     const assumidos = basicosAssumidos.length
       ? ` Assumindo básico de cozinha: ${basicosAssumidos.map(nome).join(", ")}.`
       : "";
+    // Preparo nunca entra em silêncio: o card diz que o patinho entrou
+    // moído, como um item só, no lugar da carne moída da receita.
+    const preparos = preparosUsados.length
+      ? ` ${preparosUsados.map((uso) =>
+          `Entra como ${PREPAROS[uso.preparo].rotulo}: ${nome(uso.ingredienteId)} ${PREPAROS[uso.preparo].rotulo} conta como ${nome(uso.satisfazId).toLowerCase()}, um item só.`,
+        ).join(" ")}`
+      : "";
     const explicacao =
       (camada === "agora"
         ? `Usa ${aproveitados.length} ${aproveitados.length === 1 ? "item marcado" : "itens marcados"} e não falta nada essencial.`
         : camada === "quase-la"
           ? `Falta só: ${faltantesEssenciais.map(nome).join(", ")}.`
           : `Falta o principal: ${nome(receita.principalId)}${faltantesEssenciais.length > 1 ? ` (e ${faltantesEssenciais.filter((id) => id !== receita.principalId).map(nome).join(", ")})` : ""}.`)
-      + assumidos;
+      + assumidos + preparos;
 
     resultados.push({
       receita,
@@ -208,6 +346,7 @@ export function combinarReceitas(
       faltantesEssenciais,
       faltantesOpcionais,
       basicosAssumidos,
+      preparosUsados,
       principalFaltando,
       salvaItemQueVaiVencer,
       explicacao: salvaItemQueVaiVencer

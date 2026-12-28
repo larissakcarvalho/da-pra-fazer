@@ -7,7 +7,8 @@
 import { INGREDIENTES, INGREDIENTE_POR_ID, normalizarTexto } from "./data/ingredients.js";
 import { RECEITAS } from "./data/recipes.js";
 import {
-  BASICOS_COZINHA, combinarReceitas, itensParaDesbloquear,
+  BASICOS_COZINHA, PREPAROS, combinarReceitas, itensParaDesbloquear,
+  oportunidadePreparo, preparosDaFala, preparosDoIngrediente,
   respeitaDieta, respeitaRestricoes,
 } from "./lib/matching.js";
 import { registrarEvento } from "./lib/analytics.js";
@@ -45,7 +46,7 @@ import {
   lerMinhasReceitas, receitasComMinhas, reduzirFotoDaReceita,
   removerMinhaReceita, salvarMinhasReceitas, type MinhaReceita,
 } from "./lib/minhas-receitas.js";
-import type { Diet, FitnessGoal, Meal, Recipe, Restriction, SearchFilters, SelectedIngredient } from "./types.js";
+import type { Diet, FitnessGoal, Meal, Preparo, Recipe, Restriction, SearchFilters, SelectedIngredient } from "./types.js";
 
 type Aba = "receitas" | "favoritas" | "lista" | "mais";
 const app = document.querySelector<HTMLDivElement>("#app")!;
@@ -140,6 +141,8 @@ aplicarPreferencias();
 let porcoesDetalhe: number | null = null;
 /** Itens entendidos pela voz, aguardando confirmação dentro do app. */
 let vozItens: string[] | null = null;
+/** Preparos entendidos na fala ("patinho moído"), aguardando confirmação. */
+let vozPreparos = new Map<string, Preparo>();
 let vozMensagem = "";
 /**
  * Foto da geladeira: a foto escolhida só sai do aparelho depois do
@@ -209,6 +212,12 @@ let confirmarApagar = false;
 
 const esc = (texto: string) => texto.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const nomeIngrediente = (id: string) => INGREDIENTE_POR_ID.get(id)?.nome ?? id;
+
+/** Nome do item marcado com o preparo declarado: "Patinho · moído". */
+const nomeComPreparo = (item: SelectedIngredient) =>
+  item.preparo
+    ? `${nomeIngrediente(item.ingredienteId)} · ${PREPAROS[item.preparo].rotulo}`
+    : nomeIngrediente(item.ingredienteId);
 const chip = (acao: string, valor: string, rotulo: string, ativo: boolean) =>
   `<button class="chip" data-acao="${acao}" data-valor="${esc(valor)}" aria-pressed="${ativo}">${esc(rotulo)}</button>`;
 
@@ -444,8 +453,8 @@ function indicadorEtapas(): string {
     return `<li class="${estado}" ${etapa === i + 1 ? 'aria-current="step"' : ""}>${etapa > i + 1 ? `✓ ${nome}` : `${i + 1}. ${nome}`}</li>`;
   }).join("")}</ol>
   ${selecionados.size ? `<div class="resumo"><span class="resumo-titulo">Você marcou</span>
-    <div class="resumo-chips">${[...selecionados.keys()].map((id) =>
-      `<button class="resumo-chip" data-acao="ingrediente" data-valor="${id}" aria-label="Remover ${esc(nomeIngrediente(id))}">${esc(nomeIngrediente(id))} <span aria-hidden="true">×</span></button>`).join("")}</div>
+    <div class="resumo-chips">${[...selecionados.values()].map((item) =>
+      `<button class="resumo-chip" data-acao="ingrediente" data-valor="${item.ingredienteId}" aria-label="Remover ${esc(nomeComPreparo(item))}">${esc(nomeComPreparo(item))} <span aria-hidden="true">×</span></button>`).join("")}</div>
     <button class="resumo-limpar" data-acao="limpar">Limpar</button></div>` : ""}`;
 }
 
@@ -607,7 +616,7 @@ function etapaIngredientes(): string {
   ${vozMensagem ? `<p class="aviso" role="status">${esc(vozMensagem)}</p>` : ""}
   ${vozItens ? `<div class="voz-confirmacao" role="group" aria-label="Confirmar itens entendidos pela voz">
     <h3>Entendi estes itens</h3>
-    <div class="resumo-chips">${vozItens.map((id) => `<span class="resumo-chip">${esc(nomeIngrediente(id))}</span>`).join("")}</div>
+    <div class="resumo-chips">${vozItens.map((id) => `<span class="resumo-chip">${esc(nomeComPreparo({ ingredienteId: id, preparo: vozPreparos.get(id) }))}</span>`).join("")}</div>
     <p>Nada foi marcado ainda. Confere e decide:</p>
     <div class="lista-acoes">
       <button class="botao laranja" data-acao="voz-marcar">Marcar estes itens</button>
@@ -661,6 +670,16 @@ function etapaIngredientes(): string {
         data-quantidade="${item.ingredienteId}" value="${item.quantidadeAproximada ?? ""}" />
       <span class="quantidade-unidade">${esc(unidade)}</span></label>
     <small class="quantidade-exemplo">Ex.: ${formatarNumero(exemplo)} ${esc(unidade)} é o que uma receita típica pede.</small>
+    ${preparosDoIngrediente(item.ingredienteId).length ? `<div class="preparo" role="group" aria-label="Preparo de ${esc(nomeIngrediente(item.ingredienteId))}">
+      <span class="preparo-rotulo">Como está em casa?</span>
+      <button class="preparo-botao" data-acao="preparo" data-valor="${item.ingredienteId}:"
+        aria-pressed="${!item.preparo}">inteiro / em pedaço</button>
+      ${preparosDoIngrediente(item.ingredienteId).map((preparo) => `<button class="preparo-botao" data-acao="preparo" data-valor="${item.ingredienteId}:${preparo}"
+        aria-pressed="${item.preparo === preparo}">${PREPAROS[preparo].rotulo}</button>`).join("")}
+      <small class="preparo-dica">${item.preparo
+        ? `Conta como ${esc(nomeIngrediente(PREPAROS[item.preparo].satisfazId).toLowerCase())} nas receitas — um item só, sem duplicar.`
+        : `Se já está ${PREPAROS[preparosDoIngrediente(item.ingredienteId)[0]!].rotulo}, marca aqui: conta como ${esc(nomeIngrediente(PREPAROS[preparosDoIngrediente(item.ingredienteId)[0]!].satisfazId).toLowerCase())}, sem marcar dois itens.`}</small>
+    </div>` : ""}
     <label class="vencer"><input type="checkbox" data-vencer="${item.ingredienteId}" ${item.usarPrimeiro ? "checked" : ""} />
       <span>Usar primeiro, vai vencer</span></label></div>`;
   }).join("")}</div>` : ""}
@@ -753,9 +772,19 @@ function cartaoReceita(resultado: ReturnType<typeof combinarReceitas>[number]): 
   <p class="receita-explicacao">${esc(resultado.explicacao)}</p>
   ${resultado.faltantesEssenciais.length ? `<div class="faltantes-acoes">
     <span class="faltantes-rotulo">Falta, mas se tiver:</span>
-    ${resultado.faltantesEssenciais.map((id) => `<span class="faltante-item">${esc(nomeIngrediente(id))}
+    ${resultado.faltantesEssenciais.map((id) => {
+      // Corte já marcado sem preparo (patinho) + faltante carne moída:
+      // oferece declarar o preparo no item que já existe, em vez de
+      // marcar um segundo item e duplicar a quantidade do mesmo pedaço.
+      const oportunidade = oportunidadePreparo([...selecionados.values()], id);
+      return oportunidade
+        ? `<span class="faltante-item">${esc(nomeIngrediente(id))}
+      <button class="tenho-botao" data-acao="tenho-preparo" data-valor="${oportunidade.ingredienteId}:${oportunidade.preparo}"
+        aria-label="Meu ${esc(nomeIngrediente(oportunidade.ingredienteId).toLowerCase())} está ${PREPAROS[oportunidade.preparo].rotulo}: declarar o preparo e recalcular">Tenho ${PREPAROS[oportunidade.preparo].rotulo}</button></span>`
+        : `<span class="faltante-item">${esc(nomeIngrediente(id))}
       <button class="tenho-botao" data-acao="tenho-isso" data-valor="${id}"
-        aria-label="Tenho ${esc(nomeIngrediente(id))}: marcar e recalcular">Tenho</button></span>`).join("")}
+        aria-label="Tenho ${esc(nomeIngrediente(id))}: marcar e recalcular">Tenho</button></span>`;
+    }).join("")}
   </div>` : ""}
   ${minha
     ? `<p class="receita-nutri"><small>Receita sua, cadastrada neste aparelho — sem estimativa de calorias.</small></p>`
@@ -896,13 +925,19 @@ function detalheReceita(r: Recipe): string {
     // Substituto explícito marcado também conta como "você tem", com o
     // nome do que a pessoa realmente marcou (ex.: patinho por carne).
     const substitutoMarcado = (i.substitutos ?? []).find((id) => selecionados.has(id));
+    // Preparo declarado também: patinho moído aparece como ele mesmo,
+    // nomeado, no lugar da carne moída — nunca como troca silenciosa.
+    const porPreparo = [...selecionados.values()].find(
+      (item) => item.preparo && PREPAROS[item.preparo].satisfazId === i.ingredienteId
+        && PREPAROS[item.preparo].cortes.includes(item.ingredienteId),
+    );
     // Básico ligado no perfil também conta como "você tem", identificado.
     const basicoAtivo = basicosParaMatching(perfil).includes(i.ingredienteId);
-    const tem = selecionados.has(i.ingredienteId) || Boolean(substitutoMarcado) || basicoAtivo;
+    const tem = selecionados.has(i.ingredienteId) || Boolean(substitutoMarcado) || Boolean(porPreparo) || basicoAtivo;
     const quantidade = escalarQuantidade(i.quantidade, r.porcoes, porcoes, i.unidade);
     return `<li class="${tem ? "tem" : "falta"}"><span class="check" aria-hidden="true">${tem ? "✓" : "!"}</span>
     <span class="check-texto"><strong>${esc(nomeIngrediente(i.ingredienteId))}</strong>
-    <small>${formatarNumero(quantidade)} ${esc(i.unidade)}${i.essencial ? "" : " · opcional"}${tem ? ` · você tem${substitutoMarcado && !selecionados.has(i.ingredienteId) ? ` (${esc(nomeIngrediente(substitutoMarcado))})` : basicoAtivo && !selecionados.has(i.ingredienteId) ? " (básico de sempre)" : ""}` : " · falta"}</small></span>
+    <small>${formatarNumero(quantidade)} ${esc(i.unidade)}${i.essencial ? "" : " · opcional"}${tem ? ` · você tem${porPreparo && !selecionados.has(i.ingredienteId) ? ` (${esc(nomeIngrediente(porPreparo.ingredienteId))} ${PREPAROS[porPreparo.preparo!].rotulo})` : substitutoMarcado && !selecionados.has(i.ingredienteId) ? ` (${esc(nomeIngrediente(substitutoMarcado))})` : basicoAtivo && !selecionados.has(i.ingredienteId) ? " (básico de sempre)" : ""}` : " · falta"}</small></span>
     ${tem ? "" : `<button class="mini-botao" data-acao="comprar" data-valor="${esc(nomeIngrediente(i.ingredienteId))}">Pôr na lista</button>`}</li>`;
   }).join("")}</ul>
   ${minha ? `<p class="nota">Receita sua: o app não inventa estimativa de calorias nem de proteína para ela.</p>` : `<details class="metodo-estimativa"><summary>Calorias e proteína: estimativa por porção</summary>
@@ -1938,9 +1973,13 @@ function ouvirIngredientes(): void {
     const achados = itensDaFala(frase, INGREDIENTES);
     if (achados.length) {
       vozItens = achados;
+      // "Patinho moído" falado declara o preparo no mesmo item; a
+      // confirmação mostra "Patinho · moído" antes de marcar.
+      vozPreparos = preparosDaFala(frase, achados);
       vozMensagem = "";
     } else {
       vozItens = null;
+      vozPreparos = new Map();
       vozMensagem = `Ouvi “${frase}”, mas não reconheci nenhum item do catálogo. Tenta de novo ou usa a busca.`;
     }
     renderizar();
@@ -2010,6 +2049,27 @@ app.addEventListener("click", (evento) => {
   if (acao === "tenho-isso" && INGREDIENTE_POR_ID.has(valor)) {
     selecionados.set(valor, { ingredienteId: valor });
     mensagem = `${nomeIngrediente(valor)} marcado. Recalculei as receitas com ele.`;
+  }
+  // Preparo declarado na tela de itens: atributo do item que já está
+  // marcado (patinho moído), nunca um segundo ingrediente.
+  if (acao === "preparo") {
+    const [id, preparo] = valor.split(":");
+    const item = id ? selecionados.get(id) : undefined;
+    if (item && id) {
+      item.preparo = preparo && preparosDoIngrediente(id).includes(preparo as Preparo)
+        ? preparo as Preparo
+        : undefined;
+    }
+  }
+  // "Tenho moído" no card: declara o preparo no corte já marcado e
+  // recalcula, sem marcar carne moída como item duplicado.
+  if (acao === "tenho-preparo") {
+    const [id, preparo] = valor.split(":");
+    const item = id ? selecionados.get(id) : undefined;
+    if (item && id && preparo && preparosDoIngrediente(id).includes(preparo as Preparo)) {
+      item.preparo = preparo as Preparo;
+      mensagem = `${nomeComPreparo(item)} declarado. Recalculei as receitas com ele — um item só.`;
+    }
   }
   if (acao === "basicos-cozinha-alternar") {
     filtros.assumirBasicosCozinha = !filtros.assumirBasicosCozinha;
@@ -2121,11 +2181,15 @@ app.addEventListener("click", (evento) => {
   if (acao === "parar-leitura" && suportaLeitura()) window.speechSynthesis.cancel();
   if (acao === "voz") { ouvirIngredientes(); return; }
   if (acao === "voz-marcar" && vozItens) {
-    vozItens.forEach((id) => selecionados.set(id, { ingredienteId: id }));
+    vozItens.forEach((id) => selecionados.set(id, {
+      ingredienteId: id,
+      ...(vozPreparos.get(id) ? { preparo: vozPreparos.get(id) } : {}),
+    }));
     vozMensagem = "Itens da voz marcados depois da sua confirmação.";
     vozItens = null;
+    vozPreparos = new Map();
   }
-  if (acao === "voz-cancelar") { vozItens = null; vozMensagem = "Nada foi marcado. Você pode falar de novo ou usar a busca."; }
+  if (acao === "voz-cancelar") { vozItens = null; vozPreparos = new Map(); vozMensagem = "Nada foi marcado. Você pode falar de novo ou usar a busca."; }
   // Foto da geladeira: consentir, enviar, confirmar item a item ou cair
   // na conferência manual. Nada entra na seleção sem confirmação.
   if (acao === "foto-manual") {

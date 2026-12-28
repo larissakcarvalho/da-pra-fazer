@@ -114,6 +114,15 @@ export interface Recipe {
   observacao?: string;
 }
 
+/**
+ * Preparo em que o item está em casa, quando muda o que ele satisfaz.
+ * "Moído" nasceu de um caso real: quem compra patinho e pede para moer
+ * no açougue tem um item só — "patinho, moído" —, não patinho mais
+ * carne moída (marcar os dois duplicaria a quantidade). O preparo é
+ * atributo da seleção, nunca um segundo ingrediente.
+ */
+export type Preparo = "moido" | "desfiado";
+
 /** Seleção feita pela pessoa na busca atual. Nada vem pré-marcado. */
 export interface SelectedIngredient {
   ingredienteId: string;
@@ -121,6 +130,12 @@ export interface SelectedIngredient {
   quantidadeAproximada?: number | undefined;
   /** Item que vai vencer e deve ser usado primeiro. */
   usarPrimeiro?: boolean;
+  /**
+   * Preparo declarado pela pessoa (ex.: patinho moído no açougue).
+   * Só vale para cortes elegíveis e nunca é presumido: patinho sem
+   * "moído" continua não contando como carne moída.
+   */
+  preparo?: Preparo | undefined;
 }
 
 /** Filtros escolhidos nas etapas do fluxo. */
@@ -146,6 +161,19 @@ export interface SearchFilters {
   assumirBasicosCozinha?: boolean;
 }
 
+/**
+ * Uso explícito de preparo num resultado: o item marcado entrou na
+ * receita pelo preparo declarado (patinho moído como carne moída).
+ * Existe para o card nomear a troca — substituto silencioso, nunca.
+ */
+export interface PreparoUsado {
+  /** Item que a pessoa marcou (ex.: patinho). */
+  ingredienteId: string;
+  preparo: Preparo;
+  /** Item da receita que ele satisfez (ex.: carne-moida). */
+  satisfazId: string;
+}
+
 /** Resultado do motor de combinação, com explicação para a interface. */
 export interface MatchResult {
   receita: Recipe;
@@ -156,6 +184,8 @@ export interface MatchResult {
   faltantesOpcionais: string[];
   /** Básicos de cozinha assumidos (não marcados) que a receita usa. */
   basicosAssumidos: string[];
+  /** Preparos declarados que entraram na receita, para o card nomear. */
+  preparosUsados: PreparoUsado[];
   principalFaltando: boolean;
   salvaItemQueVaiVencer: boolean;
   explicacao: string;

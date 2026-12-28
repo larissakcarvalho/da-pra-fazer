@@ -362,6 +362,25 @@ main.com-barra { padding-bottom: 8rem; }
 }
 .vencer input { width: 1.35rem; height: 1.35rem; accent-color: var(--laranja-forte); flex: none; }
 
+/* Preparo declarado do corte (patinho moído): pílulas discretas dentro
+   do card de quantidade, sem virar uma seção nova na tela. */
+.preparo {
+  grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center;
+  gap: 0.35rem 0.45rem;
+}
+.preparo-rotulo { font-size: 0.85rem; font-weight: 800; color: var(--tinta-suave); }
+.preparo-botao {
+  border: 1.5px solid var(--linha); background: #fff; color: var(--verde-escuro);
+  font-weight: 800; font-size: 0.82rem; padding: 0.24rem 0.7rem;
+  border-radius: 999px; min-height: 1.95rem;
+  transition: background 0.14s ease, transform 0.14s ease;
+}
+.preparo-botao[aria-pressed="true"] {
+  background: var(--verde); border-color: var(--verde); color: #fff;
+}
+.preparo-botao:active { transform: scale(0.95); }
+.preparo-dica { flex-basis: 100%; color: var(--tinta-suave); font-size: 0.82rem; }
+
 /* ---------- Campos de seleção e texto ---------- */
 
 .selecoes { display: grid; gap: 0.9rem; }
