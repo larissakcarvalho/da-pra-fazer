@@ -148,8 +148,8 @@ test("toda quantidade tem unidade realista, sem 'porção' genérica", () => {
   const unidadesRealistas = new Set([
     "g", "unidade", "unidades", "xícara", "xícaras", "xícaras cozido",
     "xícaras em cubos", "xícaras de folhas", "colher de chá",
-    "colheres de sopa", "dentes", "fatias", "folhas", "maço", "pé",
-    "lata", "latas", "caixa", "garrafinha", "potes",
+    "colheres de sopa", "colher de sopa", "dentes", "fatias", "folhas", "maço", "pé",
+    "lata", "latas", "caixa", "garrafinha", "potes", "pacotes",
   ]);
   const idsUsados = new Set<string>();
   for (const receita of RECEITAS) {

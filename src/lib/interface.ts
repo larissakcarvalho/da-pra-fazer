@@ -65,6 +65,7 @@ export function escalarQuantidade(
 export function unidadeEsperada(
   ingredienteId: string,
   receitas: Recipe[],
+  catalogo: { id: string; unidade: string; quantidadeExemplo: number }[] = [],
 ): { unidade: string; exemplo: number } {
   const contagem = new Map<string, { vezes: number; quantidades: number[] }>();
   for (const receita of receitas) {
@@ -80,7 +81,13 @@ export function unidadeEsperada(
   for (const [unidade, dados] of contagem) {
     if (!melhor || dados.vezes > melhor.vezes) melhor = { unidade, ...dados };
   }
-  if (!melhor) return { unidade: "porções", exemplo: 1 };
+  if (!melhor) {
+    // Item do catálogo sem receita ainda: usa a unidade realista dele,
+    // nunca "porções" genérica.
+    const doCatalogo = catalogo.find((i) => i.id === ingredienteId);
+    if (doCatalogo) return { unidade: doCatalogo.unidade, exemplo: doCatalogo.quantidadeExemplo };
+    return { unidade: "porções", exemplo: 1 };
+  }
   const ordenadas = [...melhor.quantidades].sort((a, b) => a - b);
   const exemplo = ordenadas[Math.floor(ordenadas.length / 2)] ?? 1;
   return { unidade: melhor.unidade, exemplo };
@@ -92,6 +99,14 @@ export interface Perfil {
   consentimentoEm: string;
   /** Ingredientes que a pessoa costuma ter (ids do catálogo). */
   despensa: string[];
+  /**
+   * Básicos que a pessoa diz sempre ter em casa (sal, óleo, alho...).
+   * Só entram no matching quando ela configura E ativa; sem isso,
+   * o começo continua limpo e nada é presumido.
+   */
+  basicos: string[];
+  /** Verdadeiro só quando a pessoa ligou os básicos de propósito. */
+  basicosAtivos: boolean;
   dieta?: Diet | undefined;
   restricoes: Restriction[];
   metaProteinaGramas?: number | undefined;
@@ -113,6 +128,12 @@ export function sanitizarPerfil(bruto: unknown): Perfil | undefined {
   const despensa = Array.isArray(dados.despensa)
     ? [...new Set(dados.despensa.filter((id): id is string => typeof id === "string"))]
     : [];
+  // Básicos: perfil antigo sem o campo vira lista vazia e desligado —
+  // nunca ativa sozinho o que a pessoa não configurou.
+  const basicos = Array.isArray(dados.basicos)
+    ? [...new Set(dados.basicos.filter((id): id is string => typeof id === "string"))]
+    : [];
+  const basicosAtivos = dados.basicosAtivos === true && basicos.length > 0;
   const restricoes = Array.isArray(dados.restricoes)
     ? dados.restricoes.filter((r): r is Restriction =>
         typeof r === "string" && RESTRICOES.includes(r as Restriction))
@@ -126,6 +147,8 @@ export function sanitizarPerfil(bruto: unknown): Perfil | undefined {
   return {
     consentimentoEm: dados.consentimentoEm,
     despensa,
+    basicos,
+    basicosAtivos,
     restricoes,
     ...(dieta ? { dieta } : {}),
     ...(meta ? { metaProteinaGramas: meta } : {}),
@@ -310,15 +333,33 @@ export interface ItemReconhecivel {
 /**
  * Itens entendidos numa frase falada. Só reconhece nome/sinônimo inteiro
  * do catálogo; a tela mostra a lista e a pessoa confirma antes de marcar.
+ * O termo mais longo vence: "peito de frango" marca peito, não frango
+ * genérico; "carne moída" marca carne moída, não carne qualquer.
  */
 export function itensDaFala(frase: string, catalogo: ItemReconhecivel[]): string[] {
   const texto = ` ${normalizarSimples(frase)} `;
-  return catalogo
-    .filter((item) => [item.nome, ...(item.sinonimos ?? [])].some((termo) => {
+  const achados: { id: string; inicio: number; fim: number }[] = [];
+  for (const item of catalogo) {
+    for (const termo of [item.nome, ...(item.sinonimos ?? [])]) {
       const alvo = normalizarSimples(termo).replace(/\s*\(.*\)\s*/g, "").trim();
-      return alvo.length >= 3 && texto.includes(alvo);
-    }))
-    .map((item) => item.id);
+      if (alvo.length < 3) continue;
+      // Palavra inteira: "ovo" não casa dentro de "novo".
+      const padrao = new RegExp(`(?<![a-z0-9])${alvo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`);
+      const achado = padrao.exec(texto);
+      if (achado) {
+        achados.push({ id: item.id, inicio: achado.index, fim: achado.index + alvo.length });
+      }
+    }
+  }
+  // Mais longo primeiro; trechos sobrepostos do mesmo pedaço da frase
+  // ficam com o termo específico e descartam o genérico.
+  achados.sort((a, b) => (b.fim - b.inicio) - (a.fim - a.inicio));
+  const aceitos: typeof achados = [];
+  for (const achado of achados) {
+    const sobrepoe = aceitos.some((a) => achado.inicio < a.fim && a.inicio < achado.fim);
+    if (!sobrepoe && !aceitos.some((a) => a.id === achado.id)) aceitos.push(achado);
+  }
+  return aceitos.sort((a, b) => a.inicio - b.inicio).map((a) => a.id);
 }
 
 /** Hash de compartilhamento de uma receita: #receita=<id>. */
@@ -356,13 +397,189 @@ export function textoValidacoes(sessoes: SessaoValidacao[]): string {
 }
 
 /**
+ * Básicos sugeridos para "sempre tenho em casa": só sugestão de tela.
+ * Nada disso entra no matching sem a pessoa marcar, consentir e ativar.
+ */
+export const BASICOS_SUGERIDOS = [
+  "sal", "azeite-oleo", "alho", "cebola", "acucar", "farinha-trigo",
+  "farinha-mandioca", "arroz", "cafe", "pimenta-reino", "colorau",
+  "vinagre", "fermento", "molho-tomate",
+] as const;
+
+/**
+ * Ids dos básicos que podem entrar no matching agora: só com perfil
+ * consentido, lista configurada e ativação ligada pela pessoa.
+ * Qualquer outro caso devolve lista vazia (começo limpo).
+ */
+export function basicosParaMatching(perfil: Perfil | undefined): string[] {
+  if (!perfil || !perfil.basicosAtivos) return [];
+  return [...perfil.basicos];
+}
+
+/** Registro do histórico "fiz essa": receita e data da última vez. */
+export interface RegistroFeita {
+  receitaId: string;
+  /** Data/hora em ISO de quando a pessoa marcou como feita. */
+  feitaEm: string;
+}
+
+/**
+ * Valida o histórico salvo: só registros com id conhecido e data válida,
+ * um por receita (o mais recente), do mais novo para o mais antigo.
+ */
+export function sanitizarHistorico(
+  bruto: unknown,
+  idsValidos: Set<string>,
+): RegistroFeita[] {
+  if (!Array.isArray(bruto)) return [];
+  const porReceita = new Map<string, RegistroFeita>();
+  for (const item of bruto) {
+    if (!item || typeof item !== "object") continue;
+    const dados = item as Record<string, unknown>;
+    if (typeof dados.receitaId !== "string" || !idsValidos.has(dados.receitaId)) continue;
+    if (typeof dados.feitaEm !== "string" || Number.isNaN(Date.parse(dados.feitaEm))) continue;
+    const atual = porReceita.get(dados.receitaId);
+    if (!atual || dados.feitaEm > atual.feitaEm) {
+      porReceita.set(dados.receitaId, { receitaId: dados.receitaId, feitaEm: dados.feitaEm });
+    }
+  }
+  return [...porReceita.values()].sort((a, b) => b.feitaEm.localeCompare(a.feitaEm));
+}
+
+/** Marca (ou atualiza) uma receita como feita, no topo do histórico. */
+export function registrarFeita(
+  historico: RegistroFeita[],
+  receitaId: string,
+  agoraIso: string,
+): RegistroFeita[] {
+  return [
+    { receitaId, feitaEm: agoraIso },
+    ...historico.filter((r) => r.receitaId !== receitaId),
+  ];
+}
+
+/** Desfaz/exclui um registro do histórico, sem tocar nos outros. */
+export function removerFeita(
+  historico: RegistroFeita[],
+  receitaId: string,
+): RegistroFeita[] {
+  return historico.filter((r) => r.receitaId !== receitaId);
+}
+
+/** Data da última vez que a receita foi feita, se já foi. */
+export function feitaEm(
+  historico: RegistroFeita[],
+  receitaId: string,
+): string | undefined {
+  return historico.find((r) => r.receitaId === receitaId)?.feitaEm;
+}
+
+/** Item da lista de compras, com estado de comprado. */
+export interface ItemLista {
+  texto: string;
+  comprado: boolean;
+}
+
+/**
+ * Migra a lista antiga (só textos) para itens com estado de comprado,
+ * sem perder nada. Formato estranho vira lista vazia, nunca quebra.
+ */
+export function migrarLista(bruto: unknown): ItemLista[] {
+  if (!Array.isArray(bruto)) return [];
+  const itens: ItemLista[] = [];
+  for (const item of bruto) {
+    if (typeof item === "string" && item.trim()) {
+      itens.push({ texto: item, comprado: false });
+    } else if (item && typeof item === "object") {
+      const dados = item as Record<string, unknown>;
+      if (typeof dados.texto === "string" && dados.texto.trim()) {
+        itens.push({ texto: dados.texto, comprado: dados.comprado === true });
+      }
+    }
+  }
+  return itens;
+}
+
+/**
+ * Texto da lista para WhatsApp/copiar: só o que ainda falta comprar.
+ * Item já comprado não volta para a mensagem de ninguém.
+ */
+export function textoListaParaEnviar(itens: ItemLista[]): string {
+  return itens
+    .filter((item) => !item.comprado)
+    .map((item) => `• ${item.texto}`)
+    .join("\n");
+}
+
+/** Remove só os itens marcados como comprados, mantendo os pendentes. */
+export function limparComprados(itens: ItemLista[]): ItemLista[] {
+  return itens.filter((item) => !item.comprado);
+}
+
+/**
+ * Cronômetro guiado da validação com pessoas. Guarda o acumulado e o
+ * instante em que foi iniciado; pausar congela, retomar continua de
+ * onde parou. O tempo final preenche a sessão automaticamente.
+ */
+export interface Cronometro {
+  acumuladoMs: number;
+  /** Instante (Date.now) do início atual, ou null quando pausado. */
+  iniciadoEm: number | null;
+}
+
+/** Cronômetro zerado e parado. */
+export function cronometroZerado(): Cronometro {
+  return { acumuladoMs: 0, iniciadoEm: null };
+}
+
+/** Inicia ou retoma a contagem a partir do acumulado. */
+export function iniciarCronometro(cronometro: Cronometro, agora: number): Cronometro {
+  if (cronometro.iniciadoEm !== null) return cronometro;
+  return { acumuladoMs: cronometro.acumuladoMs, iniciadoEm: agora };
+}
+
+/** Pausa a contagem, somando o trecho atual ao acumulado. */
+export function pausarCronometro(cronometro: Cronometro, agora: number): Cronometro {
+  if (cronometro.iniciadoEm === null) return cronometro;
+  return {
+    acumuladoMs: cronometro.acumuladoMs + Math.max(0, agora - cronometro.iniciadoEm),
+    iniciadoEm: null,
+  };
+}
+
+/** Tempo decorrido total até o instante dado, rodando ou pausado. */
+export function decorridoCronometro(cronometro: Cronometro, agora: number): number {
+  const trecho = cronometro.iniciadoEm === null
+    ? 0
+    : Math.max(0, agora - cronometro.iniciadoEm);
+  return cronometro.acumuladoMs + trecho;
+}
+
+/** Segundos inteiros do cronômetro, para preencher o campo da sessão. */
+export function segundosCronometro(cronometro: Cronometro, agora: number): number {
+  return Math.round(decorridoCronometro(cronometro, agora) / 1000);
+}
+
+/** Relógio legível do cronômetro: 0:42, 12:05 ou 1:02:03. */
+export function formatarCronometro(ms: number): string {
+  const totalSegundos = Math.floor(Math.max(0, ms) / 1000);
+  const horas = Math.floor(totalSegundos / 3600);
+  const minutos = Math.floor((totalSegundos % 3600) / 60);
+  const segundos = totalSegundos % 60;
+  const mm = horas ? String(minutos).padStart(2, "0") : String(minutos);
+  const ss = String(segundos).padStart(2, "0");
+  return horas ? `${horas}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+/**
  * Pacote de exportação dos dados da pessoa (LGPD: acesso e portabilidade).
  * Só inclui o que está neste navegador; perfil só entra se existir.
  */
 export function pacoteExportacao(dados: {
   perfil?: Perfil | undefined;
   favoritas: string[];
-  lista: string[];
+  lista: (string | ItemLista)[];
+  historico?: RegistroFeita[] | undefined;
   semana: Semana;
   preferencias: Preferencias;
   validacoes: SessaoValidacao[];
@@ -374,6 +591,7 @@ export function pacoteExportacao(dados: {
     ondeEstava: "Somente neste navegador (localStorage), sem conta e sem servidor.",
     perfil: dados.perfil ?? null,
     favoritas: dados.favoritas,
+    historicoFizEssa: dados.historico ?? [],
     listaDeCompras: dados.lista,
     cardapioDaSemana: dados.semana,
     preferencias: dados.preferencias,

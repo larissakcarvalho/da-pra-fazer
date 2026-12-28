@@ -10,11 +10,15 @@ import { combinarReceitas, respeitaDieta, respeitaRestricoes } from "./lib/match
 import { registrarEvento } from "./lib/analytics.js";
 import { imagemReceita } from "./lib/recipe-image.js";
 import {
-  DIAS_SEMANA, METODO_ESTIMATIVA, alternativasDoDia, escalarQuantidade,
-  formatarNumero, gerarSemana, hashDaReceita, idDaHash, interpretarComandoVoz,
-  itensDaFala, listaDaSemana, migrarSemana, pacoteExportacao, rotuloDificuldade,
-  rotuloPanelas, sanitizarPerfil, sanitizarPreferencias, textoValidacoes,
-  unidadeEsperada, type Perfil, type Preferencias, type Semana, type SessaoValidacao,
+  BASICOS_SUGERIDOS, DIAS_SEMANA, METODO_ESTIMATIVA, alternativasDoDia,
+  basicosParaMatching, cronometroZerado, decorridoCronometro, escalarQuantidade,
+  feitaEm, formatarCronometro, formatarNumero, gerarSemana, hashDaReceita,
+  idDaHash, iniciarCronometro, interpretarComandoVoz, itensDaFala, limparComprados,
+  listaDaSemana, migrarLista, migrarSemana, pacoteExportacao, pausarCronometro,
+  registrarFeita, removerFeita, rotuloDificuldade, rotuloPanelas, sanitizarHistorico,
+  sanitizarPerfil, sanitizarPreferencias, segundosCronometro, textoListaParaEnviar,
+  textoValidacoes, unidadeEsperada, type Cronometro, type ItemLista, type Perfil,
+  type Preferencias, type RegistroFeita, type Semana, type SessaoValidacao,
 } from "./lib/interface.js";
 import type { Diet, FitnessGoal, Meal, Recipe, Restriction, SearchFilters, SelectedIngredient } from "./types.js";
 
@@ -40,7 +44,14 @@ const ler = <T>(chave: string, padrao: T): T => {
 };
 const salvar = (chave: string, valor: unknown) => localStorage.setItem(chave, JSON.stringify(valor));
 let favoritas = new Set<string>(ler<string[]>("dpf-favoritas", []));
-let listaCompras = ler<string[]>("dpf-lista", []);
+// Lista: formato antigo (só textos) migra para itens com "comprado".
+let listaCompras: ItemLista[] = migrarLista(ler<unknown>("dpf-lista", []));
+salvar("dpf-lista", listaCompras);
+// Histórico "fiz essa": só neste navegador, um registro por receita.
+let historico: RegistroFeita[] = sanitizarHistorico(
+  ler<unknown>("dpf-historico", []),
+  new Set(RECEITAS.map((r) => r.id)),
+);
 let validacoes = ler<SessaoValidacao[]>("dpf-validacoes", []);
 // Semana: migra o formato antigo (lista de ids) para seg–dom com segurança.
 let semana: Semana = migrarSemana(ler<unknown>("dpf-semana", null), new Set(RECEITAS.map((r) => r.id)));
@@ -66,8 +77,26 @@ let vozMensagem = "";
 let perfilMensagem = "";
 let semanaMensagem = "";
 let validacaoMensagem = "";
+/** Cronômetro guiado da validação; o relógio atualiza sem redesenhar a tela. */
+let cronometro: Cronometro = cronometroZerado();
+let cronometroIntervalo: number | null = null;
+
+/** Liga/desliga o tique do relógio conforme o cronômetro roda ou para. */
+function sincronizarCronometro(): void {
+  if (cronometro.iniciadoEm !== null && cronometroIntervalo === null) {
+    cronometroIntervalo = window.setInterval(() => {
+      const relogio = document.querySelector("#val-cronometro-relogio");
+      if (relogio) relogio.textContent = formatarCronometro(decorridoCronometro(cronometro, Date.now()));
+    }, 250);
+  } else if (cronometro.iniciadoEm === null && cronometroIntervalo !== null) {
+    window.clearInterval(cronometroIntervalo);
+    cronometroIntervalo = null;
+  }
+}
 /** Dia da semana com a lista de alternativas aberta para troca. */
 let trocandoDia: number | null = null;
+/** Categorias de ingredientes expandidas além dos primeiros chips. */
+const categoriasExpandidas = new Set<string>();
 /** Apagar dados pede confirmação em duas etapas, dentro do app. */
 let confirmarApagar = false;
 
@@ -75,6 +104,15 @@ const esc = (texto: string) => texto.replace(/[&<>"']/g, (c) => ({ "&": "&amp;",
 const nomeIngrediente = (id: string) => INGREDIENTE_POR_ID.get(id)?.nome ?? id;
 const chip = (acao: string, valor: string, rotulo: string, ativo: boolean) =>
   `<button class="chip" data-acao="${acao}" data-valor="${esc(valor)}" aria-pressed="${ativo}">${esc(rotulo)}</button>`;
+
+/** Data curta em pt-BR para o histórico (ex.: 28/12/2026). */
+const dataCurta = (iso: string) => new Date(iso).toLocaleDateString("pt-BR");
+
+/** Selo discreto de quem já fez a receita, para cards e detalhe. */
+function seloJaFez(receitaId: string): string {
+  const quando = feitaEm(historico, receitaId);
+  return quando ? `<li class="selo-ja-fez">✓ já fez em ${dataCurta(quando)}</li>` : "";
+}
 
 
 /** Baixa um arquivo gerado na hora (exportações de perfil e de teste). */
@@ -306,7 +344,7 @@ function indicadorEtapas(): string {
 
 function etapaIngredientes(): string {
   const categorias = ["geladeira-e-freezer", "hortifruti", "despensa", "temperos"];
-  const ordemGeladeira = ["ovo", "frango", "carne", "carne-moida", "peixe", "sardinha", "atum", "presunto", "linguica", "queijo-mussarela", "queijo-coalho", "requeijao", "leite", "creme-de-leite", "manteiga", "camarao", "sururu", "bacalhau", "carne-de-sol", "bacon", "queijo-parmesao", "iogurte", "tambaqui", "pacu", "leite-condensado"];
+  const ordemGeladeira = ["ovo", "frango", "peito-frango", "carne-moida", "carne", "contrafile", "patinho", "peixe", "tilapia", "sardinha", "atum", "presunto", "linguica", "queijo-mussarela", "queijo-coalho", "queijo-minas", "requeijao", "leite", "creme-de-leite", "manteiga", "camarao", "sururu", "bacalhau", "carne-de-sol", "bacon", "queijo-parmesao", "iogurte", "tambaqui", "pacu", "leite-condensado"];
   const ordenar = (itens: typeof INGREDIENTES) => [...itens].sort((a, b) => {
     const pa = ordemGeladeira.indexOf(a.id); const pb = ordemGeladeira.indexOf(b.id);
     return (pa === -1 ? 999 : pa) - (pb === -1 ? 999 : pb);
@@ -336,25 +374,44 @@ function etapaIngredientes(): string {
   ${perfil && perfil.despensa.length ? `<div class="despensa-banner">
     <p>Você tem uma despensa salva neste navegador (${perfil.despensa.length} ${perfil.despensa.length === 1 ? "item" : "itens"}). Ela <strong>não</strong> entra sozinha: só quando você pedir.</p>
     <button class="botao" data-acao="usar-despensa">Usar minha despensa</button></div>` : ""}
+  ${perfil && perfil.basicos.length ? `<div class="despensa-banner basicos-banner">
+    <p>Seus básicos de sempre (${perfil.basicos.map(nomeIngrediente).join(", ")}) estão
+    <strong>${perfil.basicosAtivos ? "ligados" : "desligados"}</strong>:
+    ${perfil.basicosAtivos
+      ? "eles contam como marcados nos resultados, sem aparecer pré-selecionados aqui."
+      : "eles não contam em nada até você ligar."}</p>
+    <button class="botao" data-acao="basicos-alternar" aria-pressed="${perfil.basicosAtivos}">${perfil.basicosAtivos ? "Desligar básicos" : "Ligar básicos"}</button></div>` : ""}
   ${fotoUrl ? `<div class="aviso foto-aviso"><img src="${fotoUrl}" alt="Foto enviada para conferência" />
   <p>Confira a foto e marque abaixo os itens que você reconhece. Nada é aplicado sem sua confirmação.</p></div>` : ""}
   ${mensagem ? `<p class="aviso" role="status">${esc(mensagem)}</p>` : ""}
-  <p class="ingredientes-nota">Só conta o que você marcar aqui — nada vem pré-selecionado.</p>
+  <p class="ingredientes-nota">São ${INGREDIENTES.length} itens marcáveis, com cortes de carne e tipos de peixe separados. Só conta o que você marcar aqui — nada vem pré-selecionado. Não achou? Busca pelo nome ou fala os itens.</p>
   ${visiveis.length ? categorias.map((categoria) => {
     const itens = ordenar(visiveis.filter((i) => i.categoria === categoria));
     if (!itens.length) return "";
     const totalCategoria = INGREDIENTES.filter((i) => i.categoria === categoria).length;
     const rotulo = categoria === "geladeira-e-freezer" ? "Geladeira e freezer" : categoria[0]!.toUpperCase() + categoria.slice(1);
+    // Com o catálogo grande, a seção mostra os mais comuns primeiro e
+    // expande a pedido; item marcado nunca fica escondido, e busca
+    // sempre mostra todos os resultados dela.
+    const LIMITE_CHIPS = 28;
+    const expandida = Boolean(termo) || categoriasExpandidas.has(categoria);
+    const mostrados = expandida ? itens
+      : itens.filter((i, indice) => indice < LIMITE_CHIPS || selecionados.has(i.id));
+    const escondidos = itens.length - mostrados.length;
+    const conta = termo ? `${itens.length} de ${totalCategoria}` : `${totalCategoria}`;
     return `<div class="categoria-bloco">
-    <h3 class="categoria"><span>${rotulo}</span><span class="categoria-conta">${totalCategoria}</span></h3>
-    <div class="chips ingredientes-chips">${itens.map((i) => chip("ingrediente", i.id, i.nome, selecionados.has(i.id))).join("")}</div></div>`;
+    <h3 class="categoria"><span>${rotulo}</span><span class="categoria-conta">${conta}</span></h3>
+    <div class="chips ingredientes-chips">${mostrados.map((i) => chip("ingrediente", i.id, i.nome, selecionados.has(i.id))).join("")}</div>
+    ${escondidos > 0 ? `<button class="mini-botao grande mostrar-mais" data-acao="expandir-categoria" data-valor="${categoria}" aria-expanded="false">Mostrar mais ${escondidos} itens de ${rotulo.toLowerCase()}</button>` : ""}
+    ${expandida && !termo && itens.length > LIMITE_CHIPS ? `<button class="mini-botao grande mostrar-mais" data-acao="expandir-categoria" data-valor="${categoria}" aria-expanded="true">Mostrar menos</button>` : ""}
+    </div>`;
   }).join("") : `<div class="vazio">
     <p><strong>Nada com esse nome por aqui.</strong><br />Tenta outro termo ou limpa a busca pra ver tudo.</p></div>`}
   ${selecionados.size ? `<div class="quantidades"><h3>Quantidade e validade</h3>
   <p class="quantidades-dica">Opcional: ajuda a acertar a porção e a salvar o que vai vencer.</p>
   ${[...selecionados.values()].map((item) => {
     // Unidade esperada: a mesma que as receitas pedem para este item.
-    const { unidade, exemplo } = unidadeEsperada(item.ingredienteId, RECEITAS);
+    const { unidade, exemplo } = unidadeEsperada(item.ingredienteId, RECEITAS, INGREDIENTES);
     return `
     <div class="quantidade-item"><strong>${esc(nomeIngrediente(item.ingredienteId))}</strong>
     <label class="quantidade-campo"><span>Qtd. aprox. em ${esc(unidade)}</span>
@@ -381,8 +438,17 @@ function etapaAgora(): string {
   <div class="grupo"><h3>Pressa e praticidade</h3><div class="chips">
   ${chip("tempo", "15", "⏱ Só 15 minutos", filtros.minutosMaximos === 15)}
   ${chip("tempo", "30", "⏱ Até 30 minutos", filtros.minutosMaximos === 30)}
+  ${chip("tempo", "45", "⏱ Até 45 minutos", filtros.minutosMaximos === 45)}
+  ${chip("tempo", "60", "⏱ Até 1 hora", filtros.minutosMaximos === 60)}
   ${chip("panela", "1", "🍳 Uma panela só", Boolean(filtros.umaPanelaSo))}
-  ${chip("surpresa", "1", "🔀 Não sei o que quero", false)}</div></div>
+  ${chip("surpresa", "1", "🔀 Não sei o que quero", false)}</div>
+  <p class="nota">Sem marcar tempo, vale qualquer duração.</p></div>
+  <div class="grupo"><h3>Quanto pode faltar?</h3><div class="chips">
+  ${chip("faltantes", "0", "✅ Nada: só com o que tenho", filtros.faltantesMaximos === 0)}
+  ${chip("faltantes", "1", "🧺 Falta no máximo 1 item", filtros.faltantesMaximos === 1)}
+  ${chip("faltantes", "2", "🧺🧺 Falta no máximo 2 itens", filtros.faltantesMaximos === 2)}
+  </div>
+  <p class="nota">Sem marcar, mostramos também o que vale comprar um item.</p></div>
   <div class="grupo selecoes">
   <label class="campo"><span>Culinária</span><select id="culinaria"><option value="">Todas</option>${culinarias.map((c) =>
     `<option ${filtros.culinaria === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
@@ -430,7 +496,7 @@ function cartaoReceita(resultado: ReturnType<typeof combinarReceitas>[number]): 
   <ul class="meta-pilulas">
     <li>⏱ ${r.minutos} min</li><li>🍽 ${r.porcoes} porç${r.porcoes > 1 ? "ões" : "ão"}</li>
     <li>${rotuloDificuldade(r)}</li><li>🍳 ${rotuloPanelas(r)}</li>
-    <li>${esc(r.culinaria)}${r.uf ? ` · ${r.uf}` : ""}</li>${r.versaoAdaptada ? "<li>versão adaptada</li>" : ""}
+    <li>${esc(r.culinaria)}${r.uf ? ` · ${r.uf}` : ""}</li>${r.versaoAdaptada ? "<li>versão adaptada</li>" : ""}${seloJaFez(r.id)}
   </ul>
   <p class="receita-explicacao">${esc(resultado.explicacao)}</p>
   <p class="receita-nutri"><span><strong>${r.caloriasEstimadas}</strong> kcal</span>
@@ -439,7 +505,16 @@ function cartaoReceita(resultado: ReturnType<typeof combinarReceitas>[number]): 
 }
 
 function etapaResultados(): string {
-  const resultados = combinarReceitas(RECEITAS, [...selecionados.values()], filtros);
+  // Básicos só entram se a pessoa configurou e ligou no perfil; eles
+  // contam no matching sem virar pré-seleção na tela de itens.
+  const basicos = basicosParaMatching(perfil)
+    .filter((id) => INGREDIENTE_POR_ID.has(id) && !selecionados.has(id))
+    .map((ingredienteId) => ({ ingredienteId }));
+  const resultados = combinarReceitas(
+    RECEITAS,
+    [...selecionados.values(), ...basicos],
+    filtros,
+  );
   const camadas = [["agora", "Dá pra fazer agora"], ["quase-la", "Quase lá"], ["vale-comprar", "Vale comprar um item"]] as const;
   const descricoes: Record<string, string> = {
     "agora": "Só com o que você marcou. É pegar e cozinhar.",
@@ -448,7 +523,7 @@ function etapaResultados(): string {
   };
   return `${indicadorEtapas()}<section class="resultados">
   <div class="painel-cabeca resultados-cabeca"><h2>Olha o que dá pra montar</h2>
-  <p>${resultados.length} ideia${resultados.length === 1 ? "" : "s"} a partir dos seus ${selecionados.size} itens, da mais pronta pra mais distante.</p>
+  <p>${resultados.length} ideia${resultados.length === 1 ? "" : "s"} a partir dos seus ${selecionados.size} itens${basicos.length ? `, contando seus ${basicos.length} básicos de sempre` : ""}, da mais pronta pra mais distante.</p>
   <details class="metodo-estimativa"><summary>Como calorias e proteína são estimadas</summary>
   <p>${METODO_ESTIMATIVA}</p></details></div>
   ${resultados.length ? camadas.map(([camada, titulo]) => {
@@ -477,9 +552,12 @@ function detalheReceita(r: Recipe): string {
     <ul class="meta-pilulas claras">
       <li>⏱ ${r.minutos} min</li><li>🍽 ${porcoes} porç${porcoes > 1 ? "ões" : "ão"}</li>
       <li>${rotuloDificuldade(r)}</li><li>🍳 ${rotuloPanelas(r)}</li>
-      <li>${r.caloriasEstimadas} kcal</li><li>${r.proteinaEstimadaGramas} g de proteína</li>
+      <li>${r.caloriasEstimadas} kcal</li><li>${r.proteinaEstimadaGramas} g de proteína</li>${seloJaFez(r.id)}
     </ul>
     <div class="detalhe-acoes">
+      ${feitaEm(historico, r.id)
+        ? `<button class="mini-botao grande" data-acao="desfazer-feita" data-valor="${r.id}">✓ Você fez em ${dataCurta(feitaEm(historico, r.id)!)} — desfazer</button>`
+        : `<button class="mini-botao grande" data-acao="fiz-essa" data-valor="${r.id}">✓ Fiz essa</button>`}
       <button class="mini-botao grande" data-acao="compartilhar-receita">Compartilhar receita</button>
       <button class="mini-botao grande" data-acao="copiar-link-receita">Copiar link</button>
     </div>
@@ -495,11 +573,16 @@ function detalheReceita(r: Recipe): string {
     <small>quantidades ajustadas de 1 a 6 porções (receita original: ${r.porcoes})</small>
   </div>
   <ul class="checklist">${r.ingredientes.map((i) => {
-    const tem = selecionados.has(i.ingredienteId);
+    // Substituto explícito marcado também conta como "você tem", com o
+    // nome do que a pessoa realmente marcou (ex.: patinho por carne).
+    const substitutoMarcado = (i.substitutos ?? []).find((id) => selecionados.has(id));
+    // Básico ligado no perfil também conta como "você tem", identificado.
+    const basicoAtivo = basicosParaMatching(perfil).includes(i.ingredienteId);
+    const tem = selecionados.has(i.ingredienteId) || Boolean(substitutoMarcado) || basicoAtivo;
     const quantidade = escalarQuantidade(i.quantidade, r.porcoes, porcoes, i.unidade);
     return `<li class="${tem ? "tem" : "falta"}"><span class="check" aria-hidden="true">${tem ? "✓" : "!"}</span>
     <span class="check-texto"><strong>${esc(nomeIngrediente(i.ingredienteId))}</strong>
-    <small>${formatarNumero(quantidade)} ${esc(i.unidade)}${i.essencial ? "" : " · opcional"}${tem ? " · você tem" : " · falta"}</small></span>
+    <small>${formatarNumero(quantidade)} ${esc(i.unidade)}${i.essencial ? "" : " · opcional"}${tem ? ` · você tem${substitutoMarcado && !selecionados.has(i.ingredienteId) ? ` (${esc(nomeIngrediente(substitutoMarcado))})` : basicoAtivo && !selecionados.has(i.ingredienteId) ? " (básico de sempre)" : ""}` : " · falta"}</small></span>
     ${tem ? "" : `<button class="mini-botao" data-acao="comprar" data-valor="${esc(nomeIngrediente(i.ingredienteId))}">Pôr na lista</button>`}</li>`;
   }).join("")}</ul>
   <details class="metodo-estimativa"><summary>Calorias e proteína: estimativa por porção</summary>
@@ -596,6 +679,9 @@ function secaoFeedback(): string {
 
 function telaFavoritas(): string {
   const itens = RECEITAS.filter((r) => favoritas.has(r.id));
+  const feitas = historico
+    .map((registro) => ({ registro, receita: RECEITAS.find((r) => r.id === registro.receitaId) }))
+    .filter((item): item is { registro: RegistroFeita; receita: Recipe } => Boolean(item.receita));
   return `<section class="resultados">
   ${paginaCabeca("Favoritas")}
   ${itens.length ? `<div class="grade">${itens.map((r) =>
@@ -607,11 +693,24 @@ function telaFavoritas(): string {
     <button class="botao laranja receita-abrir" data-acao="receita" data-valor="${r.id}">Abrir receita <span aria-hidden="true">→</span></button></article>`).join("")}</div>`
     : cardVazio("Nenhuma favorita ainda",
       "Toca no coração de uma receita e ela fica guardada aqui, pra achar rapidinho depois.",
-      `<button class="botao card-vazio-botao" data-acao="aba" data-valor="receitas">Ver receitas</button>`)}</section>`;
+      `<button class="botao card-vazio-botao" data-acao="aba" data-valor="receitas">Ver receitas</button>`)}
+  <div class="painel historico">
+  <h3>✓ Já fiz</h3>
+  ${feitas.length ? `<p class="nota">Seu histórico fica só neste navegador. Dá para abrir de novo ou excluir qualquer registro.</p>
+  <ul class="historico-lista">${feitas.map(({ registro, receita }) => `<li>
+    <button class="historico-receita" data-acao="receita" data-valor="${receita.id}">${esc(receita.titulo)}</button>
+    <span class="historico-data">feita em ${dataCurta(registro.feitaEm)}</span>
+    <button class="mini-botao" data-acao="desfazer-feita" data-valor="${receita.id}"
+      aria-label="Excluir ${esc(receita.titulo)} do histórico">Excluir</button></li>`).join("")}</ul>`
+  : `<p class="nota">Nenhuma receita marcada como feita ainda. Quando cozinhar uma, toca em <strong>“✓ Fiz essa”</strong> no detalhe dela e ela aparece aqui com a data.</p>`}
+  </div></section>`;
 }
 
 function telaLista(): string {
-  const texto = listaCompras.map((item) => `• ${item}`).join("\n");
+  // WhatsApp/copiar levam só o que ainda falta comprar.
+  const texto = textoListaParaEnviar(listaCompras);
+  const pendentes = listaCompras.filter((item) => !item.comprado).length;
+  const comprados = listaCompras.length - pendentes;
   return `<section class="resultados">
   ${paginaCabeca("Lista de compras", "O que falta para as receitas que você escolheu — e o que mais você quiser anotar.")}
   <div class="lista-adicionar">
@@ -619,11 +718,17 @@ function telaLista(): string {
     <button class="botao laranja" data-acao="adicionar-lista"><span aria-hidden="true">+</span> Adicionar</button>
   </div>
   ${listaCompras.length ? `<div class="painel">
-  <ul class="lista-itens">${listaCompras.map((item, i) => `<li><span class="lista-marca" aria-hidden="true">🧺</span>
-    <strong>${esc(item)}</strong>
-    <button class="mini-botao" data-acao="remover-lista" data-valor="${i}" aria-label="Remover ${esc(item)} da lista">Remover</button></li>`).join("")}</ul>
-  <div class="lista-acoes"><a class="botao laranja" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Lista do Dá pra Fazer:\n${texto}`)}">Enviar no WhatsApp</a>
-  <button class="botao claro" data-acao="copiar-lista">Copiar lista</button></div></div>`
+  <p class="nota">${pendentes} ${pendentes === 1 ? "item para comprar" : "itens para comprar"}${comprados ? ` · ${comprados} já ${comprados === 1 ? "comprado" : "comprados"}` : ""}. Toca no item para marcar como comprado.</p>
+  <ul class="lista-itens">${listaCompras.map((item, i) => `<li class="${item.comprado ? "comprado" : ""}">
+    <label class="lista-check"><input type="checkbox" data-comprado="${i}" ${item.comprado ? "checked" : ""}
+      aria-label="Marcar ${esc(item.texto)} como comprado" />
+    <strong>${esc(item.texto)}</strong></label>
+    <button class="mini-botao" data-acao="remover-lista" data-valor="${i}" aria-label="Remover ${esc(item.texto)} da lista">Remover</button></li>`).join("")}</ul>
+  <div class="lista-acoes">
+  ${pendentes ? `<a class="botao laranja" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Lista do Dá pra Fazer:\n${texto}`)}">Enviar no WhatsApp (só pendentes)</a>
+  <button class="botao claro" data-acao="copiar-lista">Copiar pendentes</button>` : `<p class="nota">Tudo comprado por aqui. 🎉</p>`}
+  ${comprados ? `<button class="botao claro" data-acao="limpar-comprados">Limpar comprados (${comprados})</button>` : ""}
+  </div></div>`
   : cardVazio("Lista vazia por aqui",
       "Quando uma receita pedir algo que você não tem, adiciona os faltantes direto dela.")}
   ${mensagem ? `<p class="aviso" role="status">${esc(mensagem)}</p>` : ""}</section>`;
@@ -632,6 +737,8 @@ function telaLista(): string {
 /** Rascunho do perfil: vive só na tela até consentir e salvar. */
 interface RascunhoPerfil {
   despensa: Set<string>;
+  basicos: Set<string>;
+  basicosAtivos: boolean;
   dieta?: Diet | undefined;
   restricoes: Set<Restriction>;
   meta?: number | undefined;
@@ -645,6 +752,8 @@ function rascunhoAtual(): RascunhoPerfil {
   if (!rascunhoPerfil) {
     rascunhoPerfil = {
       despensa: new Set(perfil?.despensa ?? []),
+      basicos: new Set(perfil?.basicos ?? []),
+      basicosAtivos: perfil?.basicosAtivos ?? false,
       dieta: perfil?.dieta,
       restricoes: new Set(perfil?.restricoes ?? []),
       meta: perfil?.metaProteinaGramas,
@@ -673,7 +782,7 @@ function secaoPerfil(icone: (caminho: string) => string): string {
   return `<div class="painel secao-mais perfil">
   <h3>${icone('<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5"/>')} Perfil e despensa (opcional)</h3>
   <p>Sem conta e sem cadastro. Se você quiser, o app guarda <strong>só neste navegador</strong>
-  (no armazenamento local do aparelho): os itens que você costuma ter em casa, sua dieta,
+  (no armazenamento local do aparelho): os itens que você costuma ter em casa, seus básicos de sempre, sua dieta,
   suas restrições e sua meta de proteína. Serve para aplicar tudo de uma vez quando você
   tocar em <strong>“Usar minha despensa”</strong> — nunca pré-seleciona nada sozinho ao abrir,
   e nada disso é enviado para servidor nenhum.</p>
@@ -695,6 +804,20 @@ function secaoPerfil(icone: (caminho: string) => string): string {
     <div class="chips">${INGREDIENTES.filter((i) => i.categoria === categoria)
       .map((i) => chip("perfil-despensa", i.id, i.nome, rascunho.despensa.has(i.id))).join("")}</div>
   </details>`).join("")}</div>
+  <div class="grupo basicos-grupo"><h3>Básicos que sempre tenho em casa</h3>
+  <p class="nota">Sal, óleo, alho e companhia: marca o que você <strong>sempre</strong> tem.
+  Com os básicos <strong>ligados</strong>, eles contam nos resultados sem você marcar toda vez —
+  mas nunca vêm pré-selecionados por padrão, e desligar volta ao começo limpo.</p>
+  <div class="chips">${BASICOS_SUGERIDOS.filter((id) => INGREDIENTE_POR_ID.has(id))
+    .map((id) => chip("perfil-basico", id, nomeIngrediente(id), rascunho.basicos.has(id))).join("")}</div>
+  ${rascunho.basicos.size ? `<div class="resumo-chips perfil-despensa-chips">${[...rascunho.basicos]
+    .filter((id) => !(BASICOS_SUGERIDOS as readonly string[]).includes(id))
+    .map((id) => `<button class="resumo-chip" data-acao="perfil-basico" data-valor="${id}" aria-label="Tirar ${esc(nomeIngrediente(id))} dos básicos">${esc(nomeIngrediente(id))} <span aria-hidden="true">×</span></button>`).join("")}</div>` : ""}
+  <label class="consentimento basicos-ligar">
+    <input type="checkbox" id="perfil-basicos-ativos" ${rascunho.basicosAtivos ? "checked" : ""} ${rascunho.basicos.size ? "" : "disabled"} />
+    <span><strong>Ligar meus básicos nos resultados.</strong> Só vale depois de salvar o perfil;
+    você pode desligar quando quiser, aqui ou na tela de itens.</span></label>
+  </div>
   <div class="grupo"><h3>Dieta</h3><div class="chips">${dietas.map(([id, r]) =>
     chip("perfil-dieta", id, r, rascunho.dieta === id)).join("")}</div></div>
   <div class="grupo"><h3>Restrições</h3><div class="chips">${restricoes.map(([id, r]) =>
@@ -708,7 +831,7 @@ function secaoPerfil(icone: (caminho: string) => string): string {
     <button class="botao claro perfil-excluir" data-acao="perfil-excluir">Excluir meu perfil</button>`
   : `<label class="consentimento">
       <input type="checkbox" id="perfil-consentimento" ${consentimentoMarcado ? "checked" : ""} />
-      <span>Eu consinto em guardar minha despensa, dieta, restrições e meta de proteína
+      <span>Eu consinto em guardar minha despensa, meus básicos de sempre, dieta, restrições e meta de proteína
       <strong>somente neste navegador</strong>, para aplicar quando eu pedir.
       Sei que posso exportar e excluir quando quiser, aqui nesta seção.</span></label>
     <button class="botao laranja perfil-salvar" data-acao="perfil-salvar" ${consentimentoMarcado ? "" : "disabled"}>
@@ -781,8 +904,25 @@ function telaMais(): string {
   ${secaoSemana(icone)}
   <div class="painel secao-mais"><h3>${icone('<circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5M16 5.4a3.2 3.2 0 0 1 0 5.9M17.8 15.3c1.7.7 2.7 2.2 3.1 4.7"/>')} Teste com pessoas</h3>
   <p>Tarefa: chegar em casa com 5 itens e achar uma receita. Registre tempo, onde travou e se cozinharia.</p>
+  <div class="cronometro" role="group" aria-label="Cronômetro guiado da sessão de teste">
+    <p class="cronometro-relogio" id="val-cronometro-relogio" aria-live="off">${formatarCronometro(decorridoCronometro(cronometro, Date.now()))}</p>
+    <p class="nota">${cronometro.iniciadoEm !== null
+      ? "Cronômetro rodando: entrega o celular para a pessoa e deixa ela procurar a receita."
+      : decorridoCronometro(cronometro, Date.now()) > 0
+        ? `Parado em ${segundosCronometro(cronometro, Date.now())} segundos — esse tempo entra sozinho na sessão ao salvar.`
+        : "Inicia quando a pessoa pegar o celular; para quando ela achar a receita."}</p>
+    <div class="lista-acoes cronometro-acoes">
+      ${cronometro.iniciadoEm !== null
+        ? `<button class="botao laranja" data-acao="cronometro-pausar">⏸ Pausar</button>`
+        : `<button class="botao laranja" data-acao="cronometro-iniciar">${decorridoCronometro(cronometro, Date.now()) > 0 ? "▶ Retomar" : "▶ Iniciar cronômetro"}</button>`}
+      <button class="botao claro" data-acao="cronometro-parar" ${decorridoCronometro(cronometro, Date.now()) > 0 ? "" : "disabled"}>⏹ Parar e usar o tempo</button>
+      <button class="botao claro" data-acao="cronometro-zerar" ${decorridoCronometro(cronometro, Date.now()) > 0 ? "" : "disabled"}>Zerar</button>
+    </div>
+  </div>
   <div class="selecoes">
-  <label class="campo"><span>Tempo em segundos</span><input id="val-tempo" type="number" min="0" inputmode="numeric" /></label>
+  <label class="campo"><span>Tempo em segundos</span><input id="val-tempo" type="number" min="0" inputmode="numeric"
+    value="${decorridoCronometro(cronometro, Date.now()) > 0 && cronometro.iniciadoEm === null ? segundosCronometro(cronometro, Date.now()) : ""}"
+    placeholder="preenchido pelo cronômetro" /></label>
   <label class="campo"><span>Nota de 1 a 5</span><input id="val-nota" type="number" min="1" max="5" inputmode="numeric" /></label></div>
   <label class="campo"><span>Onde travou</span><input id="val-travou" type="text" /></label>
   <button class="botao" data-acao="validacao">Salvar sessão de teste</button>
@@ -794,7 +934,7 @@ function telaMais(): string {
   </div>
   ${validacaoMensagem ? `<p class="aviso" role="status">${esc(validacaoMensagem)}</p>` : ""}</div>
   <div class="painel secao-mais"><h3>${icone('<path d="M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3Z"/><path d="m9 12 2 2 4-4.5"/>')} Privacidade</h3>
-  <p>Sem cadastro e sem conta: favoritos, lista, cardápio, preferências, testes e — só com o seu
+  <p>Sem cadastro e sem conta: favoritos, histórico do que você já fez, lista, cardápio, preferências, testes e — só com o seu
   consentimento — o perfil ficam só neste navegador.
   Para saber se o app está ajudando, medimos apenas contagens de uso — visitas, quantos
   ingredientes foram marcados (nunca quais), chegada aos resultados, abertura de receita,
@@ -805,7 +945,7 @@ function telaMais(): string {
     <button class="botao claro" data-acao="copiar-dados">Copiar dados (JSON)</button>
   </div>
   ${confirmarApagar ? `<div class="apagar-confirmacao" role="group" aria-label="Confirmar apagar dados">
-    <p><strong>Apagar tudo deste navegador?</strong> Favoritas, lista, cardápio, perfil,
+    <p><strong>Apagar tudo deste navegador?</strong> Favoritas, histórico, lista, cardápio, perfil,
     preferências de acessibilidade e sessões de teste. Não dá para desfazer.</p>
     <div class="lista-acoes">
       <button class="botao laranja" data-acao="apagar-dados">Sim, apagar tudo</button>
@@ -871,6 +1011,19 @@ function renderizar(): void {
     const valor = (evento.target as HTMLInputElement).value;
     rascunhoAtual().meta = valor ? Number(valor) : undefined;
   });
+  document.querySelector<HTMLInputElement>("#perfil-basicos-ativos")?.addEventListener("change", (evento) => {
+    rascunhoAtual().basicosAtivos = (evento.target as HTMLInputElement).checked;
+  });
+  // Lista: marcar comprado risca o item e tira do envio, sem apagar.
+  document.querySelectorAll<HTMLInputElement>("[data-comprado]").forEach((campo) =>
+    campo.addEventListener("change", () => {
+      const item = listaCompras[Number(campo.dataset.comprado)];
+      if (item) {
+        item.comprado = campo.checked;
+        salvar("dpf-lista", listaCompras);
+        renderizar();
+      }
+    }));
   document.querySelectorAll<HTMLDetailsElement>(".despensa-categoria").forEach((detalhe) =>
     detalhe.addEventListener("toggle", () => {
       const categoria = detalhe.dataset.categoria!;
@@ -948,6 +1101,7 @@ function jsonExportacao(): string {
   return JSON.stringify(pacoteExportacao({
     perfil,
     favoritas: [...favoritas],
+    historico,
     lista: listaCompras,
     semana,
     preferencias,
@@ -965,6 +1119,7 @@ app.addEventListener("click", (evento) => {
   let falarAposRender = false;
   if (acao === "aba") { fecharReceita(); aba = valor as Aba; }
   if (acao === "ingrediente") selecionados.has(valor) ? selecionados.delete(valor) : selecionados.set(valor, { ingredienteId: valor });
+  if (acao === "expandir-categoria") categoriasExpandidas.has(valor) ? categoriasExpandidas.delete(valor) : categoriasExpandidas.add(valor);
   if (acao === "limpar") selecionados.clear();
   if (acao === "avancar" && etapa === 1 && !selecionados.size) mensagem = "Marca pelo menos 1 item pra continuar.";
   else if (acao === "avancar") {
@@ -976,9 +1131,12 @@ app.addEventListener("click", (evento) => {
   if (acao === "reiniciar") { etapa = 1; selecionados.clear(); }
   if (acao === "refeicao") filtros.refeicao = filtros.refeicao === valor ? undefined : valor as Meal;
   if (acao === "tempo") filtros.minutosMaximos = filtros.minutosMaximos === Number(valor) ? undefined : Number(valor);
+  if (acao === "faltantes") filtros.faltantesMaximos = filtros.faltantesMaximos === Number(valor) ? undefined : Number(valor);
   if (acao === "panela") filtros.umaPanelaSo = !filtros.umaPanelaSo;
   if (acao === "surpresa") {
-    const opcoes = RECEITAS.filter((r) => selecionados.has(r.principalId));
+    const opcoes = RECEITAS.filter((r) => selecionados.has(r.principalId)
+      || (r.ingredientes.find((i) => i.ingredienteId === r.principalId)?.substitutos ?? [])
+        .some((id) => selecionados.has(id)));
     abrirReceita(opcoes[Math.floor(Math.random() * opcoes.length)]);
   }
   if (acao === "dieta") filtros.dieta = filtros.dieta === valor ? undefined : valor as Diet;
@@ -1006,22 +1164,38 @@ app.addEventListener("click", (evento) => {
     });
     return;
   }
+  if (acao === "fiz-essa") {
+    historico = registrarFeita(historico, valor, new Date().toISOString());
+    salvar("dpf-historico", historico);
+    mensagem = "Marcada como feita hoje. Fica no seu histórico, na aba Favoritas.";
+  }
+  if (acao === "desfazer-feita") {
+    historico = removerFeita(historico, valor);
+    salvar("dpf-historico", historico);
+    mensagem = "Registro removido do histórico.";
+  }
   if (acao === "favorita") {
     const adicionando = !favoritas.has(valor);
     adicionando ? favoritas.add(valor) : favoritas.delete(valor);
     salvar("dpf-favoritas", [...favoritas]);
     if (adicionando) registrarEvento("favoritou");
   }
-  if (acao === "comprar" && !listaCompras.includes(valor)) { listaCompras.push(valor); salvar("dpf-lista", listaCompras); mensagem = `${valor} entrou na lista.`; registrarEvento("adicionou_lista", { origem: "receita" }); }
+  if (acao === "comprar" && !listaCompras.some((item) => item.texto === valor)) { listaCompras.push({ texto: valor, comprado: false }); salvar("dpf-lista", listaCompras); mensagem = `${valor} entrou na lista.`; registrarEvento("adicionou_lista", { origem: "receita" }); }
   if (acao === "adicionar-lista") {
     const item = document.querySelector<HTMLInputElement>("#novo-item")?.value.trim() ?? "";
-    if (item && !listaCompras.includes(item)) { listaCompras.push(item); salvar("dpf-lista", listaCompras); registrarEvento("adicionou_lista", { origem: "manual" }); }
+    if (item && !listaCompras.some((existente) => existente.texto === item)) { listaCompras.push({ texto: item, comprado: false }); salvar("dpf-lista", listaCompras); registrarEvento("adicionou_lista", { origem: "manual" }); }
     else if (!item) mensagem = "Escreve o item antes de adicionar.";
   }
   if (acao === "remover-lista") { listaCompras.splice(Number(valor), 1); salvar("dpf-lista", listaCompras); }
+  if (acao === "limpar-comprados") {
+    const antes = listaCompras.length;
+    listaCompras = limparComprados(listaCompras);
+    salvar("dpf-lista", listaCompras);
+    mensagem = `${antes - listaCompras.length} ${antes - listaCompras.length === 1 ? "item comprado removido" : "itens comprados removidos"} da lista.`;
+  }
   if (acao === "copiar-lista") {
-    void copiarTexto(listaCompras.join("\n")).then((copiou) => {
-      mensagem = copiou ? "Lista copiada." : "Não consegui copiar neste navegador.";
+    void copiarTexto(textoListaParaEnviar(listaCompras)).then((copiou) => {
+      mensagem = copiou ? "Pendentes copiados (comprados ficam de fora)." : "Não consegui copiar neste navegador.";
       renderizar();
     });
     return;
@@ -1059,6 +1233,19 @@ app.addEventListener("click", (evento) => {
     const rascunho = rascunhoAtual();
     rascunho.despensa.has(valor) ? rascunho.despensa.delete(valor) : rascunho.despensa.add(valor);
   }
+  if (acao === "perfil-basico") {
+    const rascunho = rascunhoAtual();
+    rascunho.basicos.has(valor) ? rascunho.basicos.delete(valor) : rascunho.basicos.add(valor);
+    if (!rascunho.basicos.size) rascunho.basicosAtivos = false;
+  }
+  if (acao === "basicos-alternar" && perfil) {
+    perfil = { ...perfil, basicosAtivos: !perfil.basicosAtivos && perfil.basicos.length > 0 };
+    salvar("dpf-perfil", perfil);
+    if (rascunhoPerfil) rascunhoPerfil.basicosAtivos = perfil.basicosAtivos;
+    mensagem = perfil.basicosAtivos
+      ? "Básicos ligados: eles contam nos resultados."
+      : "Básicos desligados: só conta o que você marcar.";
+  }
   if (acao === "perfil-dieta") {
     const rascunho = rascunhoAtual();
     rascunho.dieta = rascunho.dieta === valor ? undefined : valor as Diet;
@@ -1078,6 +1265,8 @@ app.addEventListener("click", (evento) => {
       perfil = {
         consentimentoEm: perfil?.consentimentoEm ?? new Date().toISOString(),
         despensa: [...rascunho.despensa],
+        basicos: [...rascunho.basicos],
+        basicosAtivos: rascunho.basicosAtivos && rascunho.basicos.size > 0,
         restricoes: [...rascunho.restricoes],
         ...(rascunho.dieta ? { dieta: rascunho.dieta } : {}),
         ...(rascunho.meta ? { metaProteinaGramas: rascunho.meta } : {}),
@@ -1148,23 +1337,50 @@ app.addEventListener("click", (evento) => {
     const receitasSemana = semana.dias
       .map((id) => RECEITAS.find((r) => r.id === id))
       .filter((r): r is Recipe => Boolean(r));
-    const novos = listaDaSemana(receitasSemana, nomeIngrediente, listaCompras);
+    const novos = listaDaSemana(receitasSemana, nomeIngrediente, listaCompras.map((item) => item.texto));
     if (novos.length) {
-      listaCompras = [...listaCompras, ...novos];
+      listaCompras = [...listaCompras, ...novos.map((texto) => ({ texto, comprado: false }))];
       salvar("dpf-lista", listaCompras);
       semanaMensagem = `${novos.length} ${novos.length === 1 ? "item entrou" : "itens entraram"} na aba Lista, já somados e sem duplicar o que estava lá.`;
     } else {
       semanaMensagem = "Tudo da semana já estava na sua lista — nada foi duplicado.";
     }
   }
+  if (acao === "cronometro-iniciar") {
+    cronometro = iniciarCronometro(cronometro, Date.now());
+    sincronizarCronometro();
+  }
+  if (acao === "cronometro-pausar" || acao === "cronometro-parar") {
+    cronometro = pausarCronometro(cronometro, Date.now());
+    sincronizarCronometro();
+    if (acao === "cronometro-parar") {
+      validacaoMensagem = `Cronômetro parado em ${segundosCronometro(cronometro, Date.now())} segundos. Esse tempo entra na sessão ao salvar.`;
+    }
+  }
+  if (acao === "cronometro-zerar") {
+    cronometro = cronometroZerado();
+    sincronizarCronometro();
+    validacaoMensagem = "Cronômetro zerado.";
+  }
   if (acao === "validacao") {
+    // Cronômetro rodando ou parado com tempo preenche a sessão sozinho;
+    // campo digitado à mão continua valendo quando não há cronômetro.
+    if (cronometro.iniciadoEm !== null) {
+      cronometro = pausarCronometro(cronometro, Date.now());
+      sincronizarCronometro();
+    }
+    const tempoCronometro = decorridoCronometro(cronometro, Date.now()) > 0
+      ? String(segundosCronometro(cronometro, Date.now()))
+      : undefined;
     validacoes.push({
-      tempo: document.querySelector<HTMLInputElement>("#val-tempo")?.value,
+      tempo: tempoCronometro ?? document.querySelector<HTMLInputElement>("#val-tempo")?.value,
       travou: document.querySelector<HTMLInputElement>("#val-travou")?.value,
       nota: document.querySelector<HTMLInputElement>("#val-nota")?.value,
       quando: new Date().toLocaleString("pt-BR"),
     });
     salvar("dpf-validacoes", validacoes);
+    cronometro = cronometroZerado();
+    sincronizarCronometro();
     validacaoMensagem = "Sessão de teste salva neste aparelho. Dá para copiar, baixar ou compartilhar o resultado abaixo.";
   }
   if (acao === "validacao-copiar") {
@@ -1194,10 +1410,13 @@ app.addEventListener("click", (evento) => {
   if (acao === "apagar-cancelar") confirmarApagar = false;
   if (acao === "apagar-dados") {
     pararMaosLivres();
-    ["dpf-favoritas", "dpf-lista", "dpf-validacoes", "dpf-semana", "dpf-perfil", "dpf-preferencias"]
+    ["dpf-favoritas", "dpf-historico", "dpf-lista", "dpf-validacoes", "dpf-semana", "dpf-perfil", "dpf-preferencias"]
       .forEach((chave) => localStorage.removeItem(chave));
     favoritas.clear();
+    historico = [];
     listaCompras = [];
+    cronometro = cronometroZerado();
+    sincronizarCronometro();
     validacoes = [];
     semana = { versao: 2, dias: Array.from({ length: 7 }, () => null) };
     perfil = undefined;
@@ -1209,7 +1428,7 @@ app.addEventListener("click", (evento) => {
     perfilMensagem = "";
     semanaMensagem = "";
     validacaoMensagem = "";
-    mensagem = "Tudo apagado deste navegador: favoritas, lista, cardápio, perfil, preferências e testes.";
+    mensagem = "Tudo apagado deste navegador: favoritas, histórico, lista, cardápio, perfil, preferências e testes.";
   }
   const culinaria = document.querySelector<HTMLSelectElement>("#culinaria")?.value;
   const uf = document.querySelector<HTMLSelectElement>("#uf")?.value;

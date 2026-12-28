@@ -57,7 +57,11 @@ export interface Ingredient {
   categoria: IngredientCategory;
   flags: IngredientFlags;
   /** Termos alternativos aceitos na busca e na entrada por voz. */
-  sinonimos?: string[];
+  sinonimos: string[];
+  /** Unidade realista do item (g, unidade, xícara, maço...). */
+  unidade: string;
+  /** Quantidade típica de uma receita para 2 porções, nessa unidade. */
+  quantidadeExemplo: number;
 }
 
 /** Ingrediente exigido por uma receita, com quantidade aproximada. */
@@ -67,6 +71,13 @@ export interface RecipeIngredient {
   unidade: string;
   /** Essencial bloqueia a camada "agora" quando falta. */
   essencial: boolean;
+  /**
+   * Substitutos explícitos e coerentes deste item genérico (ex.: patinho
+   * satisfaz "carne", peito satisfaz "frango", tilápia satisfaz "peixe").
+   * Nunca é equivalência automática entre cortes/espécies distintos:
+   * patinho não satisfaz "carne moída" e tilápia não satisfaz "sardinha".
+   */
+  substitutos?: string[];
 }
 
 /** Tempero indicado no espaço próprio de temperos da receita. */
@@ -116,6 +127,8 @@ export interface SelectedIngredient {
 export interface SearchFilters {
   refeicao?: Meal | undefined;
   minutosMaximos?: number | undefined;
+  /** Máximo de ingredientes essenciais faltando (0 = só "agora"). */
+  faltantesMaximos?: number | undefined;
   umaPanelaSo?: boolean;
   culinaria?: string | undefined;
   uf?: string | undefined;

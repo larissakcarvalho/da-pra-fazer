@@ -5,6 +5,8 @@
  * 1. Nada vem pré-selecionado; só conta o que a pessoa marcou.
  * 2. Ingrediente principal não marcado nunca entra em "dá pra fazer agora".
  * 3. Equivalência automática é proibida: peixe não conta como sardinha.
+ *    Só substituto explícito e coerente satisfaz item genérico da receita
+ *    (patinho conta como "carne", nunca como "carne moída").
  */
 import { INGREDIENTE_POR_ID } from "../data/ingredients.js";
 import type {
@@ -85,13 +87,16 @@ export function combinarReceitas(
     let salvaItemQueVaiVencer = false;
 
     for (const item of receita.ingredientes) {
-      const selecao = porId.get(item.ingredienteId);
+      // O item exato ou um substituto explícito dele (corte específico
+      // satisfaz o genérico; o contrário, nunca).
+      const selecao = porId.get(item.ingredienteId)
+        ?? item.substitutos?.map((id) => porId.get(id)).find(Boolean);
       // Quantidade aproximada insuficiente conta como faltante essencial.
       const quantidadeOk =
         selecao?.quantidadeAproximada === undefined ||
         selecao.quantidadeAproximada >= item.quantidade;
       if (selecao && quantidadeOk) {
-        aproveitados.push(item.ingredienteId);
+        aproveitados.push(selecao.ingredienteId);
         if (selecao.usarPrimeiro) salvaItemQueVaiVencer = true;
       } else if (item.essencial) {
         faltantesEssenciais.push(item.ingredienteId);
@@ -100,13 +105,27 @@ export function combinarReceitas(
       }
     }
 
-    const principalFaltando = !porId.has(receita.principalId);
+    // Principal genérico também é satisfeito pelo corte/tipo específico
+    // marcado (ex.: principal "frango" com peito marcado); principal
+    // específico (sardinha, carne moída) só pelo item exato.
+    const itemPrincipal = receita.ingredientes.find(
+      (i) => i.ingredienteId === receita.principalId,
+    );
+    const principalFaltando = !porId.has(receita.principalId)
+      && !(itemPrincipal?.substitutos ?? []).some((id) => porId.has(id));
     const totalEssenciais = receita.ingredientes.filter((i) => i.essencial).length;
     const essenciaisAproveitados = totalEssenciais - faltantesEssenciais.length;
 
     // Sem nenhum item aproveitado, a receita não ajuda quem está com a
     // geladeira quase vazia; ela fica fora dos resultados.
     if (aproveitados.length === 0) continue;
+
+    // Filtro de faltantes máximos: 0 deixa só o que dá pra fazer agora,
+    // 1 e 2 aceitam completar pouquinho. Sem filtro, qualquer camada.
+    if (
+      filtros.faltantesMaximos !== undefined
+      && faltantesEssenciais.length > filtros.faltantesMaximos
+    ) continue;
 
     let camada: MatchResult["camada"];
     if (!principalFaltando && faltantesEssenciais.length === 0) {

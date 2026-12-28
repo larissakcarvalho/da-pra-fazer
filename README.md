@@ -16,6 +16,12 @@ navegador, e instalável na tela inicial do celular (PWA).
 - **Matching estrito:** receita cujo ingrediente principal não foi escolhido
   nunca entra em “dá pra fazer agora”. Peixe genérico não conta como
   sardinha, por exemplo.
+- **197 itens marcáveis** em quatro seções (geladeira e freezer, hortifruti,
+  despensa e temperos), com cortes de carne e tipos de peixe como itens
+  próprios: patinho, acém, músculo, peito de frango, tilápia, bode e por aí
+  vai. Corte específico satisfaz o item genérico da receita (patinho conta
+  como “carne”), nunca outro corte ou espécie (patinho não conta como
+  carne moída).
 - **Resultados em camadas:** “dá pra fazer agora”, “quase lá” e “vale
   comprar um item”, sempre com o que falta explicado.
 - **Fluxo em etapas:** ingredientes → o que quer agora → dieta, restrições e

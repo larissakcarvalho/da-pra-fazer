@@ -310,6 +310,8 @@ main.com-barra { padding-bottom: 8rem; }
   font-size: 1.08rem; line-height: 1.45; font-weight: 560;
 }
 .categoria-bloco { margin-top: 1.55rem; }
+/* Catálogo grande: seção abre com os mais comuns e expande a pedido. */
+.mostrar-mais { margin-top: 0.8rem; }
 .categoria {
   display: inline-flex; align-items: center; gap: 0.8rem;
   min-height: 3.45rem; margin: 0 0 0.95rem; padding: 0.58rem 0.9rem 0.58rem 1.2rem;
@@ -881,3 +883,63 @@ footer strong { color: var(--tinta); font-size: 1.06rem; }
   }
   html { scroll-behavior: auto; }
 }
+
+/* ---------- Histórico "fiz essa", básicos, lista e cronômetro ---------- */
+
+/* Selo discreto de quem já fez, dentro das pílulas do card/detalhe. */
+.meta-pilulas li.selo-ja-fez {
+  background: var(--verde-claro); color: var(--verde-escuro);
+  border-color: var(--linha-verde); font-weight: 800;
+}
+
+.historico { margin-top: 1.2rem; }
+.historico-lista { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.historico-lista li {
+  display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap;
+  background: var(--creme); border: 1px solid var(--linha);
+  border-radius: 1rem; padding: 0.65rem 0.9rem;
+}
+.historico-receita {
+  border: 0; background: transparent; padding: 0; text-align: left; flex: 1;
+  font-family: var(--display); font-size: 1.05rem; font-weight: 800; color: var(--tinta);
+}
+.historico-data { color: var(--tinta-suave); font-size: 0.9rem; font-weight: 700; }
+
+/* Lista: item comprado fica riscado e esmaecido, sem sumir da tela. */
+.lista-check {
+  display: flex; align-items: center; gap: 0.7rem; flex: 1;
+  cursor: pointer; min-height: 2.75rem;
+}
+.lista-check input {
+  width: 1.45rem; height: 1.45rem; flex: none;
+  accent-color: var(--verde);
+}
+.lista-itens li.comprado { opacity: 0.72; }
+.lista-itens li.comprado strong {
+  text-decoration: line-through; text-decoration-thickness: 2px;
+  color: var(--tinta-suave);
+}
+
+/* Básicos de sempre, dentro do perfil consentido. */
+.basicos-ligar { margin-top: 0.9rem; }
+.basicos-banner { margin-top: 0.8rem; }
+
+/* Cronômetro guiado da validação com pessoas. */
+.cronometro {
+  background: var(--creme); border: 1.5px dashed var(--linha);
+  border-radius: 1.2rem; padding: 1rem; margin-bottom: 1rem;
+  text-align: center;
+}
+.cronometro-relogio {
+  margin: 0; font-family: var(--display); font-weight: 800;
+  font-size: 2.6rem; line-height: 1.1; color: var(--verde-escuro);
+  font-variant-numeric: tabular-nums;
+}
+.cronometro .nota { margin: 0.4rem 0 0; }
+.cronometro-acoes { grid-template-columns: 1fr; }
+@media (min-width: 30rem) {
+  .cronometro-acoes { grid-template-columns: 1fr auto auto; }
+}
+/* Com três ações (WhatsApp, copiar, limpar), a grade vira duas colunas. */
+.lista-itens + .lista-acoes { grid-template-columns: 1fr 1fr; }
+.lista-itens + .lista-acoes .botao { text-align: center; }
