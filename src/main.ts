@@ -689,7 +689,7 @@ function etapaIngredientes(): string {
     // Estado vazio: no laptop os ingredientes ficam abaixo da dobra e um
     // "Continuar" que só mostra aviso fora da vista parece quebrado. O
     // botão diz o que falta e rola até os itens para marcar.
-    : barraAcao("Nada marcado<br />ainda", "Marca pelo menos 1 item ↓", "ir-ingredientes")}`;
+    : barraAcao("Nada marcado<br />ainda", "Marca pelo menos 1 item abaixo", "ir-ingredientes")}`;
 }
 
 function etapaAgora(): string {
