@@ -374,6 +374,43 @@ export function idDaHash(hash: string): string | undefined {
   try { return decodeURIComponent(achado[1]!); } catch { return undefined; }
 }
 
+/** Card compartilhável "hoje dá pra fazer X", pronto para a tela e o share. */
+export interface CartaoCompartilhavel {
+  /** Chamada do card, ex.: "Hoje dá pra fazer Cuscuz com ovo". */
+  chamada: string;
+  /** Resumo público da receita (tempo, porções, dificuldade, panelas). */
+  resumo: string;
+  /** Texto que acompanha o link no menu de compartilhar do aparelho. */
+  texto: string;
+  /** Link direto da receita (#receita=<id>), sem nenhum dado da pessoa. */
+  url: string;
+}
+
+/**
+ * Monta o card compartilhável de uma receita do catálogo.
+ *
+ * Privacidade por construção: só entram dados públicos da própria
+ * receita (título, tempo, porções, dificuldade e panelas) e o link
+ * direto dela. Ingredientes marcados, despensa, perfil e qualquer dado
+ * pessoal ficam fora — quem recebe o card vê a receita, não a geladeira
+ * de quem mandou.
+ */
+export function cartaoCompartilhavel(receita: Recipe, url: string): CartaoCompartilhavel {
+  const chamada = `Hoje dá pra fazer ${receita.titulo}`;
+  const resumo = [
+    `⏱ ${receita.minutos} min`,
+    `🍽 ${receita.porcoes} porç${receita.porcoes > 1 ? "ões" : "ão"}`,
+    rotuloDificuldade(receita),
+    `🍳 ${rotuloPanelas(receita)}`,
+  ].join(" · ");
+  return {
+    chamada,
+    resumo,
+    texto: `${chamada} 🍳\n${resumo}\nReceita no Dá pra Fazer — com o que você já tem em casa:`,
+    url,
+  };
+}
+
 /** Sessão do teste de validação registrada neste aparelho. */
 export interface SessaoValidacao {
   tempo?: string | undefined;

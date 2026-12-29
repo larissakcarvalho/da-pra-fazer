@@ -489,6 +489,55 @@ main.com-barra { padding-bottom: 8rem; }
 .receita-nutri small { font-size: 0.78rem; }
 .receita-abrir { justify-content: center; margin-top: auto; }
 
+/* Ver receita + compartilhar card lado a lado no resultado */
+.receita-acoes { display: flex; gap: 0.55rem; margin-top: auto; }
+.receita-acoes .receita-abrir { flex: 1; margin-top: 0; }
+.receita-compartilhar { justify-content: center; white-space: nowrap; }
+
+/* ---------- Card compartilhável "hoje dá pra fazer X" ---------- */
+
+/* Prévia fiel do que sai no share: foto, chamada, resumo e marca,
+   na identidade verde/laranja/creme aprovada. */
+.cartao-compartilhavel {
+  position: relative; overflow: hidden; isolation: isolate;
+  border-radius: 1.6rem; color: var(--creme);
+  background:
+    radial-gradient(circle, rgb(255 247 232 / 0.16) 1.35px, transparent 1.5px) 0 0 / 2.15rem 2.15rem,
+    radial-gradient(20rem 13rem at 112% -30%, rgb(242 118 46 / 0.5), transparent 66%),
+    linear-gradient(145deg, #1b7442 0%, var(--verde) 48%, #125631 100%);
+  box-shadow: var(--sombra-alta);
+}
+.cartao-compartilhavel-foto {
+  display: block; width: 100%; height: 9rem; object-fit: cover; object-position: center 42%;
+  border-bottom: 0.35rem solid var(--laranja);
+}
+.cartao-compartilhavel-corpo { padding: 1.05rem 1.2rem 1.2rem; }
+.cartao-compartilhavel-marca {
+  margin: 0; font-size: 0.82rem; font-weight: 900;
+  letter-spacing: 0.09em; text-transform: uppercase; color: var(--laranja-claro);
+}
+.cartao-compartilhavel-chamada {
+  margin: 0.35rem 0 0; font-family: var(--display);
+  font-size: clamp(1.55rem, 6.5vw, 2.1rem); font-weight: 800; line-height: 1.12;
+  letter-spacing: -0.02em; text-wrap: balance;
+}
+.cartao-compartilhavel-chamada strong { color: var(--laranja-claro); }
+.cartao-compartilhavel-resumo {
+  margin: 0.7rem 0 0; font-weight: 750; font-size: 0.98rem;
+  color: rgb(255 247 232 / 0.95);
+}
+.cartao-compartilhavel-rodape {
+  margin: 0.85rem 0 0; width: fit-content; max-width: 100%;
+  padding: 0.45rem 0.9rem; border-radius: 999px;
+  background: #fff8ea; color: var(--verde-escuro);
+  font-weight: 850; font-size: 0.9rem; line-height: 1.25;
+}
+.cartao-compartilhavel-acoes { display: flex; flex-wrap: wrap; gap: 0.55rem; margin-top: 0.9rem; }
+.cartao-compartilhavel-acoes .botao {
+  justify-content: center; flex: 1 1 10rem;
+  padding-inline: 0.9rem; font-size: 0.96rem; white-space: nowrap;
+}
+
 /* ---------- Detalhe da receita ---------- */
 
 .detalhe-hero {

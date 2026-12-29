@@ -8,6 +8,7 @@ import { INGREDIENTES } from "../src/data/ingredients.js";
 import { RECEITAS } from "../src/data/recipes.js";
 import {
   alternativasDoDia,
+  cartaoCompartilhavel,
   escalarQuantidade,
   gerarSemana,
   hashDaReceita,
@@ -151,6 +152,35 @@ test("hash da receita vai e volta; hash estranha não abre nada", () => {
   assert.equal(idDaHash(hashDaReceita(id)), id);
   assert.equal(idDaHash("#outra-coisa"), undefined);
   assert.equal(idDaHash(""), undefined);
+});
+
+test("card compartilhável: chamada, resumo público e link direto da receita", () => {
+  const receita = RECEITAS.find((r) => r.titulo === "Cuscuz com ovo") ?? RECEITAS[0]!;
+  const url = `https://da-pra-fazer-two.vercel.app/${hashDaReceita(receita.id)}`;
+  const cartao = cartaoCompartilhavel(receita, url);
+  assert.equal(cartao.chamada, `Hoje dá pra fazer ${receita.titulo}`);
+  assert.equal(cartao.url, url);
+  assert.match(cartao.resumo, new RegExp(`${receita.minutos} min`));
+  assert.match(cartao.texto, /Hoje dá pra fazer/);
+  assert.match(cartao.texto, /Dá pra Fazer/);
+  // O link volta para a mesma receita ao ser aberto por outra pessoa.
+  assert.equal(idDaHash(new URL(cartao.url).hash), receita.id);
+});
+
+test("card compartilhável não carrega ingredientes nem dados pessoais", () => {
+  // Mesmo para receitas com muitos itens, o card só tem título, resumo
+  // público (tempo/porções/dificuldade/panelas) e o link: nenhum nome
+  // de ingrediente da receita pode aparecer no texto compartilhado.
+  for (const receita of RECEITAS.slice(0, 40)) {
+    const cartao = cartaoCompartilhavel(receita, `https://exemplo.test/${hashDaReceita(receita.id)}`);
+    const tudo = `${cartao.chamada}\n${cartao.resumo}\n${cartao.texto}\n${cartao.url}`.toLowerCase();
+    for (const item of receita.ingredientes) {
+      const nome = INGREDIENTES.find((i) => i.id === item.ingredienteId)?.nome.toLowerCase();
+      if (!nome || receita.titulo.toLowerCase().includes(nome)) continue;
+      assert.ok(!tudo.includes(nome), `${receita.titulo}: card vazou o ingrediente ${nome}`);
+    }
+    assert.ok(!/despensa|perfil|geladeira|marcad/.test(tudo), `${receita.titulo}: card citou dados da pessoa`);
+  }
 });
 
 test("texto de validação e pacote de exportação carregam os dados", () => {

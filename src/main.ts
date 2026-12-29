@@ -22,7 +22,7 @@ import {
 } from "./lib/sincronizacao.js";
 import {
   BASICOS_SUGERIDOS, DIAS_SEMANA, METODO_ESTIMATIVA, alternativasDoDia,
-  basicosParaMatching, cronometroZerado, decorridoCronometro, escalarQuantidade,
+  basicosParaMatching, cartaoCompartilhavel, cronometroZerado, decorridoCronometro, escalarQuantidade,
   feitaEm, formatarCronometro, formatarNumero, gerarSemana, hashDaReceita,
   idDaHash, iniciarCronometro, interpretarComandoVoz, itensDaFala, limparComprados,
   listaDaSemana, migrarLista, migrarSemana, pacoteExportacao, pausarCronometro,
@@ -790,7 +790,11 @@ function cartaoReceita(resultado: ReturnType<typeof combinarReceitas>[number]): 
     ? `<p class="receita-nutri"><small>Receita sua, cadastrada neste aparelho — sem estimativa de calorias.</small></p>`
     : `<p class="receita-nutri"><span><strong>${r.caloriasEstimadas}</strong> kcal</span>
   <span><strong>${r.proteinaEstimadaGramas} g</strong> de proteína</span><small>estimativa por porção</small></p>`}
-  <button class="botao laranja receita-abrir" data-acao="receita" data-valor="${r.id}">Ver receita <span aria-hidden="true">→</span></button></article>`;
+  <div class="receita-acoes">
+    <button class="botao laranja receita-abrir" data-acao="receita" data-valor="${r.id}">Ver receita <span aria-hidden="true">→</span></button>
+    ${minha ? "" : `<button class="botao claro receita-compartilhar" data-acao="compartilhar-card" data-valor="${r.id}"
+      aria-label="Compartilhar card: hoje dá pra fazer ${esc(r.titulo)}">↗ Card</button>`}
+  </div></article>`;
 }
 
 function etapaResultados(): string {
@@ -884,6 +888,34 @@ function etapaResultados(): string {
   </section>${barraAcao("Achou alguma<br />pra hoje?", "Nova busca", "reiniciar", true)}`;
 }
 
+/**
+ * Prévia do card compartilhável "hoje dá pra fazer X": é exatamente o
+ * que sai pelo menu de compartilhar (chamada, resumo e link da receita).
+ * Nada dos ingredientes marcados nem do perfil entra no card — a nota
+ * abaixo do card diz isso para a pessoa compartilhar sem receio.
+ */
+function secaoCartaoCompartilhavel(r: Recipe): string {
+  const cartao = cartaoCompartilhavel(r, linkDaReceita(r));
+  const imagem = imagemReceita(r);
+  return `<section class="painel detalhe-secao cartao-compartilhavel-secao" aria-labelledby="cartao-compartilhavel-titulo">
+  <h3 id="cartao-compartilhavel-titulo">↗ Card pra compartilhar</h3>
+  <div class="cartao-compartilhavel">
+    <img class="cartao-compartilhavel-foto" src="${imagem.src}" alt="${esc(imagem.alt)}" loading="lazy" />
+    <div class="cartao-compartilhavel-corpo">
+      <p class="cartao-compartilhavel-marca">Dá pra Fazer</p>
+      <p class="cartao-compartilhavel-chamada">Hoje dá pra fazer <strong>${esc(r.titulo)}</strong></p>
+      <p class="cartao-compartilhavel-resumo">${esc(cartao.resumo)}</p>
+      <p class="cartao-compartilhavel-rodape">Com o que você já tem em casa 🍳</p>
+    </div>
+  </div>
+  <p class="nota">Só vai o nome da receita, esse resumo e o link dela. Seus ingredientes, sua despensa e seus dados ficam com você.</p>
+  <div class="cartao-compartilhavel-acoes">
+    <button class="botao laranja" data-acao="compartilhar-card" data-valor="${r.id}">Compartilhar card</button>
+    <button class="botao claro" data-acao="copiar-link-receita">Copiar link</button>
+  </div>
+  </section>`;
+}
+
 function detalheReceita(r: Recipe): string {
   const passo = r.passos[Math.min(passoAtual, r.passos.length - 1)]!;
   const porcoes = porcoesDetalhe ?? r.porcoes;
@@ -907,10 +939,11 @@ function detalheReceita(r: Recipe): string {
         : `<button class="mini-botao grande" data-acao="fiz-essa" data-valor="${r.id}">✓ Fiz essa</button>`}
       ${minha
         ? `<button class="mini-botao grande" data-acao="minha-editar" data-valor="${r.id}">Editar minha receita</button>`
-        : `<button class="mini-botao grande" data-acao="compartilhar-receita">Compartilhar receita</button>
+        : `<button class="mini-botao grande" data-acao="compartilhar-card" data-valor="${r.id}">↗ Compartilhar card</button>
       <button class="mini-botao grande" data-acao="copiar-link-receita">Copiar link</button>`}
     </div>
   </div>
+  ${minha ? "" : secaoCartaoCompartilhavel(r)}
   ${r.observacao ? `<p class="aviso">${esc(r.observacao)}</p>` : ""}
   ${mensagem ? `<p class="aviso" role="status">${esc(mensagem)}</p>` : ""}
   <section class="painel detalhe-secao"><h3>Ingredientes</h3>
@@ -2108,10 +2141,18 @@ app.addEventListener("click", (evento) => {
   if (acao === "porcoes" && receitaAberta) {
     porcoesDetalhe = Math.max(1, Math.min(6, (porcoesDetalhe ?? receitaAberta.porcoes) + Number(valor)));
   }
-  if (acao === "compartilhar-receita" && receitaAberta) {
-    const receita = receitaAberta;
-    void compartilharTexto(receita.titulo, `Olha essa receita do Dá pra Fazer: ${receita.titulo}`, linkDaReceita(receita))
-      .then((retorno) => { mensagem = retorno; renderizar(); });
+  // Card compartilhável a partir do resultado ou do detalhe: Web Share
+  // API com o texto do card + link da receita; sem menu de compartilhar
+  // no navegador, a reserva copia o link (compartilharTexto cuida disso).
+  // Receita própria não tem card: o link dela não abre no aparelho de
+  // outra pessoa, então nem o botão aparece para ela.
+  if (acao === "compartilhar-card") {
+    const receita = receitaPorId(valor);
+    if (receita && !ehIdMinhaReceita(receita.id)) {
+      const cartao = cartaoCompartilhavel(receita, linkDaReceita(receita));
+      void compartilharTexto(cartao.chamada, cartao.texto, cartao.url)
+        .then((retorno) => { mensagem = retorno; renderizar(); });
+    }
     return;
   }
   if (acao === "copiar-link-receita" && receitaAberta) {
