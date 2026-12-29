@@ -303,7 +303,7 @@ main.com-barra { padding-bottom: 8rem; }
 }
 
 /* Ingredientes: seção aberta sobre o creme, como nos prints */
-.ingredientes-secao { margin: 1.35rem 0 0; }
+.ingredientes-secao { margin: 1.35rem 0 0; scroll-margin-top: 5.5rem; }
 .ingredientes-cabeca { margin: 0 0.25rem; }
 .ingredientes-nota {
   margin: 1.35rem 0.25rem 0; color: #687568;

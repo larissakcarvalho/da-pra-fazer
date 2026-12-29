@@ -600,7 +600,7 @@ function etapaIngredientes(): string {
   });
   const termo = normalizarTexto(busca);
   const visiveis = INGREDIENTES.filter((i) => !termo || normalizarTexto(`${i.nome} ${(i.sinonimos ?? []).join(" ")}`).includes(termo));
-  return `${indicadorEtapas()}${hero()}<section class="ingredientes-secao">
+  return `${indicadorEtapas()}${hero()}<section class="ingredientes-secao" id="ingredientes">
   <div class="painel-cabeca ingredientes-cabeca"><h2>Marca o que tem em casa</h2></div>
   <div class="busca">
     <svg class="busca-icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
@@ -684,7 +684,12 @@ function etapaIngredientes(): string {
       <span>Usar primeiro, vai vencer</span></label></div>`;
   }).join("")}</div>` : ""}
   </section>
-  ${barraAcao("Marca o que<br />tem aí", "Continuar: o que quero agora")}`;
+  ${selecionados.size
+    ? barraAcao("Marca o que<br />tem aí", "Continuar: o que quero agora")
+    // Estado vazio: no laptop os ingredientes ficam abaixo da dobra e um
+    // "Continuar" que só mostra aviso fora da vista parece quebrado. O
+    // botão diz o que falta e rola até os itens para marcar.
+    : barraAcao("Nada marcado<br />ainda", "Marca pelo menos 1 item ↓", "ir-ingredientes")}`;
 }
 
 function etapaAgora(): string {
@@ -2112,6 +2117,16 @@ app.addEventListener("click", (evento) => {
   }
   if (acao === "expandir-camada") camadasExpandidas.has(valor) ? camadasExpandidas.delete(valor) : camadasExpandidas.add(valor);
   if (acao === "expandir-desbloqueio") desbloqueioExpandido = !desbloqueioExpandido;
+  if (acao === "ir-ingredientes") {
+    // Rola até a lista (abaixo da dobra no laptop), para a pessoa marcar
+    // sem caçar onde os ingredientes estão.
+    requestAnimationFrame(() => {
+      document.getElementById("ingredientes")?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        block: "start",
+      });
+    });
+  }
   if (acao === "avancar" && etapa === 1 && !selecionados.size) mensagem = "Marca pelo menos 1 item pra continuar.";
   else if (acao === "avancar") {
     if (etapa === 1) registrarEvento("marcou_ingredientes", { quantidade: selecionados.size });
