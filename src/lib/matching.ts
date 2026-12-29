@@ -10,6 +10,16 @@
  * 4. Preparo declarado é a única ponte para o item específico: patinho
  *    marcado como "moído" satisfaz "carne moída" — um item só, contado
  *    uma vez e nomeado no card. Sem o preparo marcado, não satisfaz.
+ * 5. Substituição só da lista dirigida e segura (SUBSTITUICOES_DIRIGIDAS),
+ *    sempre nomeada no card ("trocando X por Y", com nota quando muda o
+ *    cozimento) e nunca para o ingrediente principal: principal não
+ *    marcado continua fora do "agora", com ou sem substituto em casa.
+ * 6. Item excluído ("não tenho / não quero X") tira dos resultados toda
+ *    receita que o contém, essencial ou opcional, e nunca entra por
+ *    básico assumido nem por substituição.
+ * 7. "Usar logo" é declaração da pessoa, sem validade inventada: cada
+ *    item marcado assim e aproveitado sobe a receita no ranking, e o
+ *    card nomeia quais itens ela aproveita.
  */
 import { INGREDIENTES, INGREDIENTE_POR_ID, normalizarTexto } from "../data/ingredients.js";
 import type {
@@ -21,6 +31,7 @@ import type {
   Restriction,
   SearchFilters,
   SelectedIngredient,
+  SubstituicaoUsada,
 } from "../types.js";
 
 /**
@@ -126,6 +137,81 @@ export function preparosDaFala(
 }
 
 /**
+ * Substituições dirigidas e seguras: pares fechados, revisados um a um,
+ * em que o item marcado ("para") pode entrar no lugar do item da
+ * receita ("de") sem estragar o prato. Não é equivalência automática:
+ * fora desta lista, nada substitui nada. Quando a troca muda o
+ * cozimento, a nota curta vai junto no card (ex.: iogurte no lugar de
+ * creme de leite entra fora do fogo, senão talha). Troca que só funciona
+ * num contexto (farinha de trigo por amido em bolo, tomate por molho em
+ * salada) ficou de fora de propósito.
+ */
+export const SUBSTITUICOES_DIRIGIDAS: readonly SubstituicaoUsada[] = [
+  // Laticínios cremosos: o ponto de atenção é o calor e o sal.
+  { deId: "creme-de-leite", paraId: "iogurte", nota: "mistura com o fogo desligado: iogurte talha se ferver" },
+  { deId: "creme-de-leite", paraId: "requeijao", nota: "fica mais encorpado e salgado: reduz o sal" },
+  { deId: "iogurte", paraId: "creme-de-leite", nota: "fica mais gorduroso e menos ácido" },
+  { deId: "requeijao", paraId: "creme-de-leite", nota: "fica mais ralo: reduz um pouco no fogo" },
+  { deId: "requeijao", paraId: "iogurte", nota: "mais ácido e ralo: mistura fora do fogo" },
+  { deId: "leite", paraId: "leite-sem-lactose" },
+  { deId: "leite", paraId: "leite-po", nota: "dissolve o leite em pó em água morna antes de usar" },
+  { deId: "leite", paraId: "leite-coco", nota: "muda o sabor: fica com gosto de coco" },
+  { deId: "leite-coco", paraId: "leite", nota: "perde o sabor de coco do prato" },
+  // Gorduras de refogar/assar: manteiga queima antes do óleo.
+  { deId: "manteiga", paraId: "azeite-oleo", nota: "para refogar e assar salgado funciona; em bolo muda a textura" },
+  { deId: "azeite-oleo", paraId: "manteiga", nota: "manteiga queima mais fácil: fogo médio-baixo" },
+  // Queijos fatiáveis/raláveis parecidos; coalho não derrete igual.
+  { deId: "queijo-mussarela", paraId: "queijo-prato" },
+  { deId: "queijo-prato", paraId: "queijo-mussarela" },
+  { deId: "queijo-mussarela", paraId: "queijo-coalho", nota: "coalho gratina menos e fica firme, não derrete igual" },
+  { deId: "queijo-minas", paraId: "ricota", nota: "ricota é mais seca e esfarela mais" },
+  { deId: "ricota", paraId: "queijo-minas" },
+  // Ácidos e doces: intensidade diferente pede ajuste de quantidade.
+  { deId: "limao", paraId: "vinagre", nota: "usa menos: vinagre é mais ácido, e entra no fim" },
+  { deId: "vinagre", paraId: "limao", nota: "limão é mais suave: prova e acerta a acidez" },
+  { deId: "acucar", paraId: "mel", nota: "mel adoça e doura mais: usa um pouco menos" },
+  { deId: "mel", paraId: "acucar", nota: "perde o perfume do mel; adoça a gosto" },
+  // Tomate concentrado × molho pronto: concentração oposta.
+  { deId: "molho-tomate", paraId: "extrato-tomate", nota: "extrato é concentrado: dilui com água e acerta sal e açúcar" },
+  { deId: "extrato-tomate", paraId: "molho-tomate", nota: "molho é mais ralo: deixa reduzir um pouco mais no fogo" },
+  // Bases com tempo de cozimento diferente, dito na nota.
+  { deId: "arroz", paraId: "arroz-integral", nota: "integral leva mais tempo e mais água" },
+  { deId: "arroz-integral", paraId: "arroz", nota: "arroz branco cozinha mais rápido: fica de olho na água" },
+  { deId: "macarrao", paraId: "macarrao-instantaneo", nota: "cozinha bem mais rápido: entra no fim, sem o tempero do pacotinho" },
+  { deId: "milho", paraId: "milho-lata", nota: "milho de lata já vem cozido: entra no fim" },
+  { deId: "milho-lata", paraId: "milho", nota: "milho fresco precisa cozinhar antes de entrar" },
+  { deId: "mandioca", paraId: "batata", nota: "batata cozinha mais rápido: entra depois dos outros itens" },
+  { deId: "batata", paraId: "mandioquinha", nota: "mandioquinha cozinha mais rápido e desmancha mais" },
+  // Chocolate e derivados: açúcar e amargor mudam.
+  { deId: "chocolate", paraId: "cacau", nota: "cacau é amargo: adoça a gosto" },
+  { deId: "chocolate", paraId: "achocolatado", nota: "achocolatado já tem açúcar: reduz o açúcar da receita" },
+  { deId: "cacau", paraId: "achocolatado", nota: "achocolatado já tem açúcar: reduz o açúcar da receita" },
+  // Frios fatiados parecidos e farinha de empanar.
+  { deId: "presunto", paraId: "peito-peru-fatiado" },
+  { deId: "peito-peru-fatiado", paraId: "presunto" },
+  { deId: "farinha-rosca", paraId: "farinha-mandioca", nota: "empana mais crocante e dourado" },
+  { deId: "amido-milho", paraId: "farinha-trigo", nota: "engrossa menos e deixa o molho opaco: dissolve bem e cozinha 1 minuto a mais" },
+];
+
+/**
+ * Substituição dirigida disponível para um item da receita, dado o que
+ * a pessoa marcou: devolve a troca (com nota) ou nada. Item excluído
+ * nunca entra como substituto, e a ordem da lista é a preferência.
+ */
+export function substituicaoDirigida(
+  itemReceitaId: string,
+  marcados: ReadonlySet<string>,
+  excluidos: ReadonlySet<string> = new Set(),
+): SubstituicaoUsada | undefined {
+  return SUBSTITUICOES_DIRIGIDAS.find(
+    (troca) =>
+      troca.deId === itemReceitaId
+      && marcados.has(troca.paraId)
+      && !excluidos.has(troca.paraId),
+  );
+}
+
+/**
  * Básicos universais de cozinha: quase toda receita pede sal, óleo,
  * alho e cebola como essenciais, e tratá-los como bloqueio comum
  * esvaziava o resultado (ovo+frango+arroz+macarrão+feijão rendia só
@@ -200,41 +286,65 @@ export function combinarReceitas(
   filtros: SearchFilters,
 ): MatchResult[] {
   const porId = new Map(selecionados.map((item) => [item.ingredienteId, item]));
+  const excluidos = new Set(filtros.excluidos ?? []);
   const resultados: MatchResult[] = [];
 
   for (const receita of receitas) {
     if (!passaNosFiltros(receita, filtros)) continue;
+    // "Não tenho / não quero X": receita que contém item excluído sai
+    // dos resultados, seja ele essencial ou opcional. Vale também para
+    // básico de cozinha: excluir cebola vence o interruptor de básicos.
+    if (receita.ingredientes.some((item) => excluidos.has(item.ingredienteId))) continue;
 
     const aproveitados: string[] = [];
     const faltantesEssenciais: string[] = [];
     const faltantesOpcionais: string[] = [];
     const basicosAssumidos: string[] = [];
     const preparosUsados: PreparoUsado[] = [];
+    const substituicoesUsadas: SubstituicaoUsada[] = [];
+    const itensUsarLogo: string[] = [];
     // Um item marcado satisfaz um item da receita, nunca dois: o
     // patinho moído é um pedaço só de carne, então não pode contar
     // como "carne moída" e como "carne" na mesma receita duplicando
     // a quantidade. O principal vem primeiro na lista e fica com ele.
     const selecoesUsadas = new Set<string>();
-    let salvaItemQueVaiVencer = false;
 
     for (const item of receita.ingredientes) {
       // O item exato, o preparo declarado que o satisfaz (patinho
-      // moído para carne moída) ou um substituto explícito dele
-      // (corte específico satisfaz o genérico; o contrário, nunca).
+      // moído para carne moída), um substituto explícito dele (corte
+      // específico satisfaz o genérico; o contrário, nunca) ou, por
+      // último, uma substituição dirigida e segura marcada pela pessoa
+      // (iogurte no lugar de creme de leite), sempre nomeada no card.
+      // Substituição dirigida nunca vale para o ingrediente principal:
+      // principal não marcado não entra em "agora" por troca nenhuma.
+      // Item excluído não entra por nenhuma dessas pontes.
       const porPreparo = selecaoPorPreparo(selecionados, item.ingredienteId);
-      const selecao = [
+      const trocaDirigida = item.ingredienteId === receita.principalId
+        ? undefined
+        : SUBSTITUICOES_DIRIGIDAS.find(
+            (troca) =>
+              troca.deId === item.ingredienteId
+              && porId.has(troca.paraId)
+              && !excluidos.has(troca.paraId)
+              && !selecoesUsadas.has(troca.paraId),
+          );
+      const candidatas: (SelectedIngredient | undefined)[] = [
         porId.get(item.ingredienteId),
         porPreparo,
         ...(item.substitutos ?? []).map((id) => porId.get(id)),
-      ].find(
-        (candidata) =>
-          candidata !== undefined && !selecoesUsadas.has(candidata.ingredienteId),
+        trocaDirigida ? porId.get(trocaDirigida.paraId) : undefined,
+      ];
+      // Quantidade aproximada insuficiente não satisfaz: a próxima
+      // candidata (preparo, substituto, troca) ainda pode satisfazer.
+      const selecao = candidatas.find(
+        (candidata): candidata is SelectedIngredient =>
+          candidata !== undefined
+          && !excluidos.has(candidata.ingredienteId)
+          && !selecoesUsadas.has(candidata.ingredienteId)
+          && (candidata.quantidadeAproximada === undefined
+            || candidata.quantidadeAproximada >= item.quantidade),
       );
-      // Quantidade aproximada insuficiente conta como faltante essencial.
-      const quantidadeOk =
-        selecao?.quantidadeAproximada === undefined ||
-        selecao.quantidadeAproximada >= item.quantidade;
-      if (selecao && quantidadeOk) {
+      if (selecao) {
         selecoesUsadas.add(selecao.ingredienteId);
         aproveitados.push(selecao.ingredienteId);
         if (selecao === porPreparo && selecao.preparo) {
@@ -244,7 +354,11 @@ export function combinarReceitas(
             satisfazId: item.ingredienteId,
           });
         }
-        if (selecao.usarPrimeiro) salvaItemQueVaiVencer = true;
+        if (trocaDirigida && selecao.ingredienteId === trocaDirigida.paraId
+          && selecao.ingredienteId !== item.ingredienteId) {
+          substituicoesUsadas.push(trocaDirigida);
+        }
+        if (selecao.usarPrimeiro) itensUsarLogo.push(selecao.ingredienteId);
       } else if (
         item.essencial
         && filtros.assumirBasicosCozinha
@@ -310,11 +424,14 @@ export function combinarReceitas(
       continue;
     }
 
+    // "Usar logo": cada item marcado assim e aproveitado pesa no
+    // ranking (não é bônus único): receita que salva dois itens sobe
+    // mais que a que salva um. Sem data nem validade inventada.
     let pontuacao =
       aproveitados.length * 20 -
       faltantesEssenciais.length * 15 -
       receita.minutos +
-      (salvaItemQueVaiVencer ? 60 : 0);
+      itensUsarLogo.length * 60;
     if (filtros.fitness === "emagrecer") pontuacao += Math.max(0, 600 - receita.caloriasEstimadas) / 10;
     if (filtros.fitness === "ganhar-massa") pontuacao += receita.proteinaEstimadaGramas * 2;
     if (filtros.fitness === "comer-melhor") pontuacao += receita.proteinaEstimadaGramas;
@@ -330,13 +447,23 @@ export function combinarReceitas(
           `Entra como ${PREPAROS[uso.preparo].rotulo}: ${nome(uso.ingredienteId)} ${PREPAROS[uso.preparo].rotulo} conta como ${nome(uso.satisfazId).toLowerCase()}, um item só.`,
         ).join(" ")}`
       : "";
+    // Substituição nunca entra em silêncio: o card diz "trocando X por
+    // Y" e, quando a troca muda o cozimento, a nota curta de preparo.
+    const trocas = substituicoesUsadas.length
+      ? ` ${substituicoesUsadas.map((troca) =>
+          `Trocando ${nome(troca.deId).toLowerCase()} por ${nome(troca.paraId).toLowerCase()}${troca.nota ? ` — ${troca.nota}` : ""}.`,
+        ).join(" ")}`
+      : "";
+    const usarLogo = itensUsarLogo.length
+      ? ` Usa logo: ${itensUsarLogo.map((id) => nome(id).toLowerCase()).join(", ")} — priorizada porque você marcou pra usar logo.`
+      : "";
     const explicacao =
       (camada === "agora"
         ? `Usa ${aproveitados.length} ${aproveitados.length === 1 ? "item marcado" : "itens marcados"} e não falta nada essencial.`
         : camada === "quase-la"
           ? `Falta só: ${faltantesEssenciais.map(nome).join(", ")}.`
           : `Falta o principal: ${nome(receita.principalId)}${faltantesEssenciais.length > 1 ? ` (e ${faltantesEssenciais.filter((id) => id !== receita.principalId).map(nome).join(", ")})` : ""}.`)
-      + assumidos + preparos;
+      + assumidos + preparos + trocas + usarLogo;
 
     resultados.push({
       receita,
@@ -347,11 +474,11 @@ export function combinarReceitas(
       faltantesOpcionais,
       basicosAssumidos,
       preparosUsados,
+      substituicoesUsadas,
       principalFaltando,
-      salvaItemQueVaiVencer,
-      explicacao: salvaItemQueVaiVencer
-        ? `${explicacao} Salva o item que vai vencer.`
-        : explicacao,
+      salvaItemQueVaiVencer: itensUsarLogo.length > 0,
+      itensUsarLogo,
+      explicacao,
     });
   }
 
@@ -390,9 +517,12 @@ export function itensParaDesbloquear(
     atuais.filter((r) => r.camada === "agora").map((r) => r.receita.id),
   );
 
+  const excluidos = new Set(filtros.excluidos ?? []);
   const candidatos = INGREDIENTES.filter(
     (ingrediente) =>
       !marcados.has(ingrediente.id)
+      // Item excluído ("não tenho / não quero") nunca é sugerido de volta.
+      && !excluidos.has(ingrediente.id)
       && !(filtros.assumirBasicosCozinha && BASICO_COZINHA.has(ingrediente.id)),
   );
 

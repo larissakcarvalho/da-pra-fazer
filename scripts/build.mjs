@@ -51,4 +51,20 @@ for (const arquivo of await readdir("assets/pratos").catch(() => [])) {
     await cp(`assets/pratos/${arquivo}`, `dist/assets/pratos/${arquivo}`);
   }
 }
+// Fonte display hospedada no próprio site (assets/fontes/*.woff2.b64,
+// mesmo esquema base64 das fotos): abrir o app não carrega recurso do
+// Google nem de terceiros. O @font-face fica em src/styles.css.
+await mkdir("dist/assets/fontes", { recursive: true });
+for (const arquivo of await readdir("assets/fontes").catch(() => [])) {
+  if (arquivo.endsWith(".woff2.b64")) {
+    const base64 = await readFile(`assets/fontes/${arquivo}`, "utf8");
+    const destino = arquivo.replace(/\.b64$/, "");
+    await writeFile(
+      `dist/assets/fontes/${destino}`,
+      Buffer.from(base64.replace(/\s/g, ""), "base64"),
+    );
+  } else if (arquivo.endsWith(".woff2")) {
+    await cp(`assets/fontes/${arquivo}`, `dist/assets/fontes/${arquivo}`);
+  }
+}
 console.log("Build pronto em dist/");

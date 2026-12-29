@@ -54,7 +54,7 @@ test("quantidade aproximada insuficiente tira a receita do agora", () => {
   assert.notEqual(cuscuz?.camada, "agora");
 });
 
-test("usar primeiro o que vai vencer sobe no ranking e é explicado", () => {
+test("usar logo sobe no ranking e é explicado, sem validade inventada", () => {
   const resultados = combinarReceitas(
     RECEITAS,
     [
@@ -64,7 +64,8 @@ test("usar primeiro o que vai vencer sobe no ranking e é explicado", () => {
     { restricoes: [] },
   );
   assert.ok(resultados[0]?.salvaItemQueVaiVencer);
-  assert.match(resultados[0]?.explicacao ?? "", /vai vencer/);
+  assert.match(resultados[0]?.explicacao ?? "", /Usa logo: frango/);
+  assert.doesNotMatch(resultados[0]?.explicacao ?? "", /vencer|validade/);
 });
 
 test("dietas e restrições são respeitadas de verdade", () => {

@@ -13,12 +13,15 @@ projeto do que pertence a terceiros.
   testes. Licença MIT, dos respectivos titulares. Não é redistribuído como
   dependência de execução.
 
-## Fonte carregada em tempo de execução
+## Fonte hospedada no próprio site
 
-- **Bricolage Grotesque** — tipografia display do design aprovado,
-  carregada do Google Fonts quando há rede, sob a SIL Open Font License 1.1,
-  dos respectivos titulares. Nenhum arquivo da fonte é redistribuído neste
-  repositório; sem rede, o CSS usa fontes locais de reserva.
+- **Bricolage Grotesque** — tipografia display do design aprovado, sob a
+  SIL Open Font License 1.1, dos respectivos titulares. Os arquivos
+  variáveis (subconjuntos latin e latin-ext, em `assets/fontes/*.woff2.b64`,
+  restaurados pelo build) são redistribuídos neste repositório e servidos
+  pelo próprio site, para abrir o app não carregar recurso do Google nem
+  de terceiros. A fonte não é vendida separadamente e mantém o nome e a
+  licença originais.
   https://openfontlicense.org
 
 ## Base aberta de receitas (dados factuais)

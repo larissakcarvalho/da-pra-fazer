@@ -128,7 +128,11 @@ export interface SelectedIngredient {
   ingredienteId: string;
   /** Quantidade aproximada disponível, na mesma unidade da receita. */
   quantidadeAproximada?: number | undefined;
-  /** Item que vai vencer e deve ser usado primeiro. */
+  /**
+   * Item que a pessoa quer usar logo (aproveitar primeiro). É declaração
+   * dela, sem data nem validade inventada pelo app: só sobe no ranking
+   * as receitas que usam o item, nomeando isso no card.
+   */
   usarPrimeiro?: boolean;
   /**
    * Preparo declarado pela pessoa (ex.: patinho moído no açougue).
@@ -159,6 +163,29 @@ export interface SearchFilters {
    * leve: não esvazia o resultado, mas também não finge que existe.
    */
   assumirBasicosCozinha?: boolean;
+  /**
+   * Itens que a pessoa excluiu ("não tenho / não quero X"): receita que
+   * contém qualquer um deles sai dos resultados, seja o item essencial
+   * ou opcional. Excluir vence básico assumido e substituição: item
+   * excluído nunca entra na receita por nenhuma ponte.
+   */
+  excluidos?: string[];
+}
+
+/**
+ * Substituição dirigida usada num resultado: o item da receita faltava,
+ * a pessoa tinha marcado o substituto seguro da lista dirigida e o card
+ * nomeia a troca ("trocando X por Y"), com a nota de preparo quando a
+ * troca muda o cozimento. Substituição silenciosa, nunca; e ela nunca
+ * satisfaz o ingrediente principal.
+ */
+export interface SubstituicaoUsada {
+  /** Item da receita que faltava (ex.: creme-de-leite). */
+  deId: string;
+  /** Item marcado que entrou no lugar (ex.: iogurte). */
+  paraId: string;
+  /** Nota curta de preparo, quando a troca muda o cozimento. */
+  nota?: string;
 }
 
 /**
@@ -186,7 +213,12 @@ export interface MatchResult {
   basicosAssumidos: string[];
   /** Preparos declarados que entraram na receita, para o card nomear. */
   preparosUsados: PreparoUsado[];
+  /** Substituições dirigidas usadas, para o card nomear cada troca. */
+  substituicoesUsadas: SubstituicaoUsada[];
   principalFaltando: boolean;
+  /** Verdadeiro quando a receita usa item marcado "usar logo". */
   salvaItemQueVaiVencer: boolean;
+  /** Itens "usar logo" aproveitados nesta receita, para o card nomear. */
+  itensUsarLogo: string[];
   explicacao: string;
 }

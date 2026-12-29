@@ -1144,6 +1144,12 @@ export interface FiltrosImportadas {
    * catálogo público. Básico assumido é nomeado no resultado.
    */
   assumirBasicosCozinha?: boolean;
+  /**
+   * Itens excluídos ("não tenho / não quero X"): receita importada com
+   * ingrediente reconhecido excluído sai dos resultados, igual ao
+   * catálogo. Ingrediente não reconhecido não é adivinhado.
+   */
+  excluidos?: string[];
 }
 
 /** Uma receita importada cruzada com o que a pessoa marcou. */
@@ -1246,6 +1252,8 @@ export function combinarReceitasImportadas(
           .filter((id): id is string => Boolean(id)),
       ),
     ];
+    // Exclusão vale igual ao catálogo: contém item excluído, sai.
+    if (idsReconhecidos.some((id) => (filtros.excluidos ?? []).includes(id))) continue;
     const naoReconhecidos = receita.ingredientes
       .filter((item) => !item.ingredienteId)
       .map((item) => item.texto);

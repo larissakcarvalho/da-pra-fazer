@@ -9,7 +9,7 @@ import { RECEITAS } from "./data/recipes.js";
 import {
   BASICOS_COZINHA, PREPAROS, combinarReceitas, itensParaDesbloquear,
   oportunidadePreparo, preparosDaFala, preparosDoIngrediente,
-  respeitaDieta, respeitaRestricoes,
+  respeitaDieta, respeitaRestricoes, substituicaoDirigida,
 } from "./lib/matching.js";
 import { registrarEvento } from "./lib/eventos.js";
 import { imagemReceita } from "./lib/recipe-image.js";
@@ -51,6 +51,14 @@ import type { Diet, FitnessGoal, Meal, Preparo, Recipe, Restriction, SearchFilte
 type Aba = "receitas" | "favoritas" | "lista" | "mais";
 const app = document.querySelector<HTMLDivElement>("#app")!;
 const selecionados = new Map<string, SelectedIngredient>();
+/**
+ * Itens excluídos pela pessoa ("não tenho / não quero X"): receita que
+ * contém qualquer um sai dos resultados, essencial ou opcional. Vive só
+ * nesta busca, igual aos marcados — nada é salvo nem pré-aplicado.
+ */
+const excluidos = new Set<string>();
+/** Busca própria do painel de exclusão, separada da busca de itens. */
+let buscaExclusao = "";
 // Básicos de cozinha assumidos por padrão, mas nunca em silêncio: a
 // tela de resultados nomeia sal/óleo/alho/cebola e tem interruptor
 // para desligar. Nada disso pré-seleciona item na tela de itens.
@@ -410,7 +418,8 @@ function rodape(): string {
   return `<footer><p class="rodape-autoria"><strong>© 2026 Larissa Carvalho. Dá pra Fazer.</strong></p>
   <p>Projeto, textos e receitas originais de autoria de Larissa Carvalho.
   Código sob licença MIT; textos, receitas e documentação originais sob CC BY 4.0.
-  Materiais de terceiros, quando existirem, ficam separados e não são declarados como dela.</p></footer>`;
+  Materiais de terceiros, quando existirem, ficam separados e não são declarados como dela.</p>
+  <p><button class="rodape-link" data-acao="privacidade">Privacidade e contato</button></p></footer>`;
 }
 
 /** Cabeçalho de página das áreas Favoritas, Lista e Mais, como nos prints. */
@@ -444,6 +453,61 @@ function hero(): string {
   </section>`;
 }
 
+/**
+ * Atalho dos itens mais comuns, logo embaixo do hero: quem chegou com
+ * ovo, frango e arroz marca em três toques, sem rolar o catálogo
+ * inteiro. É o mesmo marcar de sempre (nada pré-selecionado): tocar de
+ * novo desmarca, e o item continua aparecendo na categoria dele.
+ */
+const ITENS_COMUNS = [
+  "ovo", "frango", "carne-moida", "arroz", "feijao", "macarrao",
+  "tomate", "cebola", "alho", "batata", "cenoura", "leite",
+  "queijo-mussarela", "banana",
+];
+function atalhoComuns(): string {
+  return `<section class="atalho-comuns" aria-label="Atalho: itens mais comuns">
+  <p class="atalho-titulo">Começa pelos mais comuns:</p>
+  <div class="chips atalho-chips">${ITENS_COMUNS
+    .filter((id) => INGREDIENTE_POR_ID.has(id))
+    .map((id) => chip("ingrediente", id, nomeIngrediente(id), selecionados.has(id)))
+    .join("")}</div>
+  </section>`;
+}
+
+/**
+ * Painel "não tenho / não quero": excluir um item tira dos resultados
+ * toda receita que o contém, essencial ou opcional. Busca própria para
+ * achar o item sem mexer na busca de marcação; tocar de novo desfaz.
+ */
+function painelExclusao(): string {
+  const termo = normalizarTexto(buscaExclusao);
+  const candidatos = termo
+    ? INGREDIENTES.filter((i) =>
+        normalizarTexto(`${i.nome} ${(i.sinonimos ?? []).join(" ")}`).includes(termo),
+      ).slice(0, 24)
+    : [];
+  return `<div class="exclusao" role="group" aria-label="Excluir ingrediente das receitas">
+  <h3>🚫 Não tenho ou não quero algum item?</h3>
+  <p>Exclui aqui e nenhuma receita com esse item aparece — nem como
+  ingrediente opcional. Vale só para esta busca; tocar de novo desfaz.</p>
+  ${excluidos.size ? `<div class="resumo-chips exclusao-chips">${[...excluidos].map((id) =>
+    `<button class="resumo-chip resumo-chip-excluido" data-acao="excluir-ingrediente" data-valor="${id}"
+      aria-label="Voltar a aceitar ${esc(nomeIngrediente(id))} nas receitas">🚫 ${esc(nomeIngrediente(id))} <span aria-hidden="true">×</span></button>`).join("")}</div>` : ""}
+  <div class="busca exclusao-busca">
+    <svg class="busca-icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+    <input id="busca-exclusao" type="search" placeholder="Excluir: coentro, leite, ovo…"
+      value="${esc(buscaExclusao)}" aria-label="Buscar ingrediente para excluir" autocomplete="off" />
+  </div>
+  ${termo ? (candidatos.length
+    ? `<div class="chips exclusao-candidatos">${candidatos.map((i) =>
+        `<button class="chip chip-excluir ${excluidos.has(i.id) ? "chip-excluido" : ""}"
+          data-acao="excluir-ingrediente" data-valor="${i.id}" aria-pressed="${excluidos.has(i.id)}">
+          ${excluidos.has(i.id) ? "🚫 " : ""}${esc(i.nome)}</button>`).join("")}</div>`
+    : `<p class="nota">Nada com esse nome no catálogo. Tenta outro termo.</p>`)
+  : `<p class="nota">Digita o nome do item para excluir. Ex.: quem não come coentro exclui e ele some de todas as receitas.</p>`}
+  </div>`;
+}
+
 function indicadorEtapas(): string {
   // Pílulas de etapas no topo, como no design aprovado.
   const nomes = ["Itens", "Agora", "Dieta", "Receitas"];
@@ -454,8 +518,12 @@ function indicadorEtapas(): string {
   }).join("")}</ol>
   ${selecionados.size ? `<div class="resumo"><span class="resumo-titulo">Você marcou</span>
     <div class="resumo-chips">${[...selecionados.values()].map((item) =>
-      `<button class="resumo-chip" data-acao="ingrediente" data-valor="${item.ingredienteId}" aria-label="Remover ${esc(nomeComPreparo(item))}">${esc(nomeComPreparo(item))} <span aria-hidden="true">×</span></button>`).join("")}</div>
-    <button class="resumo-limpar" data-acao="limpar">Limpar</button></div>` : ""}`;
+      `<button class="resumo-chip" data-acao="ingrediente" data-valor="${item.ingredienteId}" aria-label="Remover ${esc(nomeComPreparo(item))}${item.usarPrimeiro ? " (usar logo)" : ""}">${esc(nomeComPreparo(item))}${item.usarPrimeiro ? ` <span class="resumo-usar-logo">⏰ usar logo</span>` : ""} <span aria-hidden="true">×</span></button>`).join("")}</div>
+    <button class="resumo-limpar" data-acao="limpar">Limpar</button></div>` : ""}
+  ${excluidos.size ? `<div class="resumo resumo-excluidos"><span class="resumo-titulo">Sem</span>
+    <div class="resumo-chips">${[...excluidos].map((id) =>
+      `<button class="resumo-chip resumo-chip-excluido" data-acao="excluir-ingrediente" data-valor="${id}" aria-label="Voltar a aceitar ${esc(nomeIngrediente(id))} nas receitas">🚫 ${esc(nomeIngrediente(id))} <span aria-hidden="true">×</span></button>`).join("")}</div>
+    <button class="resumo-limpar" data-acao="limpar-excluidos">Limpar</button></div>` : ""}`;
 }
 
 /**
@@ -600,7 +668,7 @@ function etapaIngredientes(): string {
   });
   const termo = normalizarTexto(busca);
   const visiveis = INGREDIENTES.filter((i) => !termo || normalizarTexto(`${i.nome} ${(i.sinonimos ?? []).join(" ")}`).includes(termo));
-  return `${indicadorEtapas()}${hero()}<section class="ingredientes-secao" id="ingredientes">
+  return `${indicadorEtapas()}${hero()}${atalhoComuns()}<section class="ingredientes-secao" id="ingredientes">
   <div class="painel-cabeca ingredientes-cabeca"><h2>Marca o que tem em casa</h2></div>
   <div class="busca">
     <svg class="busca-icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
@@ -657,8 +725,11 @@ function etapaIngredientes(): string {
     </div>`;
   }).join("") : `<div class="vazio">
     <p><strong>Nada com esse nome por aqui.</strong><br />Tenta outro termo ou limpa a busca pra ver tudo.</p></div>`}
-  ${selecionados.size ? `<div class="quantidades"><h3>Quantidade e validade</h3>
-  <p class="quantidades-dica">Opcional: ajuda a acertar a porção e a salvar o que vai vencer.</p>
+  ${painelExclusao()}
+  ${selecionados.size ? `<div class="quantidades"><h3>Quantidade e usar logo</h3>
+  <p class="quantidades-dica">Opcional: a quantidade ajuda a acertar a porção. Marca
+  <strong>“usar logo”</strong> no que você quer aproveitar primeiro e as receitas com
+  esse item sobem no ranking — a gente não adivinha validade, quem sabe é você.</p>
   ${[...selecionados.values()].map((item) => {
     // Unidade esperada: a mesma que as receitas pedem para este item.
     const { unidade, exemplo } = unidadeEsperada(item.ingredienteId, RECEITAS, INGREDIENTES);
@@ -681,7 +752,7 @@ function etapaIngredientes(): string {
         : `Se já está ${PREPAROS[preparosDoIngrediente(item.ingredienteId)[0]!].rotulo}, marca aqui: conta como ${esc(nomeIngrediente(PREPAROS[preparosDoIngrediente(item.ingredienteId)[0]!].satisfazId).toLowerCase())}, sem marcar dois itens.`}</small>
     </div>` : ""}
     <label class="vencer"><input type="checkbox" data-vencer="${item.ingredienteId}" ${item.usarPrimeiro ? "checked" : ""} />
-      <span>Usar primeiro, vai vencer</span></label></div>`;
+      <span>⏰ Usar logo — prioriza receitas com ${esc(nomeIngrediente(item.ingredienteId).toLowerCase())}</span></label></div>`;
   }).join("")}</div>` : ""}
   </section>
   ${selecionados.size
@@ -772,7 +843,7 @@ function cartaoReceita(resultado: ReturnType<typeof combinarReceitas>[number]): 
   <ul class="meta-pilulas">
     <li>⏱ ${r.minutos} min</li><li>🍽 ${r.porcoes} porç${r.porcoes > 1 ? "ões" : "ão"}</li>
     <li>${rotuloDificuldade(r)}</li><li>🍳 ${rotuloPanelas(r)}</li>
-    <li>${esc(r.culinaria)}${r.uf ? ` · ${r.uf}` : ""}</li>${r.versaoAdaptada ? "<li>versão adaptada</li>" : ""}${seloJaFez(r.id)}
+    <li>${esc(r.culinaria)}${r.uf ? ` · ${r.uf}` : ""}</li>${r.versaoAdaptada ? "<li>versão adaptada</li>" : ""}${resultado.itensUsarLogo.length ? `<li class="pilula-usar-logo">⏰ usa logo: ${resultado.itensUsarLogo.map((id) => esc(nomeIngrediente(id).toLowerCase())).join(", ")}</li>` : ""}${seloJaFez(r.id)}
   </ul>
   <p class="receita-explicacao">${esc(resultado.explicacao)}</p>
   ${resultado.faltantesEssenciais.length ? `<div class="faltantes-acoes">
@@ -809,6 +880,9 @@ function etapaResultados(): string {
     .filter((id) => INGREDIENTE_POR_ID.has(id) && !selecionados.has(id))
     .map((ingredienteId) => ({ ingredienteId }));
   const marcados = [...selecionados.values(), ...basicos];
+  // Exclusões da busca entram no filtro do motor: receita com item
+  // excluído sai, e o desbloqueio nunca sugere o item de volta.
+  filtros.excluidos = [...excluidos];
   // Mesmo motor e mesmas regras estritas para catálogo e receitas
   // próprias; o desbloqueio também enxerga as receitas da pessoa.
   const resultados = combinarComMinhasReceitas(RECEITAS, minhasReceitas, marcados, filtros);
@@ -826,6 +900,7 @@ function etapaResultados(): string {
           dieta: filtros.dieta,
           restricoes: filtros.restricoes,
           assumirBasicosCozinha: filtros.assumirBasicosCozinha === true,
+          excluidos: [...excluidos],
         },
       ).filter(
         (item) =>
@@ -847,7 +922,7 @@ function etapaResultados(): string {
   const nomesBasicos = BASICOS_COZINHA.map(nomeIngrediente).join(", ");
   return `${indicadorEtapas()}<section class="resultados">
   <div class="painel-cabeca resultados-cabeca"><h2>Olha o que dá pra montar</h2>
-  <p>${resultados.length} ideia${resultados.length === 1 ? "" : "s"} a partir dos seus ${selecionados.size} itens${basicos.length ? `, contando seus ${basicos.length} básicos de sempre` : ""}, da mais pronta pra mais distante.${importadasResultado.length ? ` Mais ${importadasResultado.length} da sua coleção pessoal, no fim da tela.` : ""}</p>
+  <p>${resultados.length} ideia${resultados.length === 1 ? "" : "s"} a partir dos seus ${selecionados.size} itens${basicos.length ? `, contando seus ${basicos.length} básicos de sempre` : ""}, da mais pronta pra mais distante.${excluidos.size ? ` Receitas com ${[...excluidos].map((id) => esc(nomeIngrediente(id).toLowerCase())).join(", ")} ficaram de fora, como você pediu.` : ""}${importadasResultado.length ? ` Mais ${importadasResultado.length} da sua coleção pessoal, no fim da tela.` : ""}</p>
   ${mensagem ? `<p class="aviso" role="status">${esc(mensagem)}</p>` : ""}
   <div class="basicos-cozinha" role="group" aria-label="Básicos de cozinha assumidos">
     <p>${filtros.assumirBasicosCozinha
@@ -971,11 +1046,17 @@ function detalheReceita(r: Recipe): string {
     );
     // Básico ligado no perfil também conta como "você tem", identificado.
     const basicoAtivo = basicosParaMatching(perfil).includes(i.ingredienteId);
-    const tem = selecionados.has(i.ingredienteId) || Boolean(substitutoMarcado) || Boolean(porPreparo) || basicoAtivo;
+    // Substituição dirigida marcada também conta, sempre nomeada como
+    // troca ("trocando X por Y" + nota), nunca em silêncio — e nunca
+    // para o principal, igual ao motor de matching.
+    const troca = !selecionados.has(i.ingredienteId) && i.ingredienteId !== r.principalId
+      ? substituicaoDirigida(i.ingredienteId, new Set(selecionados.keys()), excluidos)
+      : undefined;
+    const tem = selecionados.has(i.ingredienteId) || Boolean(substitutoMarcado) || Boolean(porPreparo) || basicoAtivo || Boolean(troca);
     const quantidade = escalarQuantidade(i.quantidade, r.porcoes, porcoes, i.unidade);
     return `<li class="${tem ? "tem" : "falta"}"><span class="check" aria-hidden="true">${tem ? "✓" : "!"}</span>
     <span class="check-texto"><strong>${esc(nomeIngrediente(i.ingredienteId))}</strong>
-    <small>${formatarNumero(quantidade)} ${esc(i.unidade)}${i.essencial ? "" : " · opcional"}${tem ? ` · você tem${porPreparo && !selecionados.has(i.ingredienteId) ? ` (${esc(nomeIngrediente(porPreparo.ingredienteId))} ${PREPAROS[porPreparo.preparo!].rotulo})` : substitutoMarcado && !selecionados.has(i.ingredienteId) ? ` (${esc(nomeIngrediente(substitutoMarcado))})` : basicoAtivo && !selecionados.has(i.ingredienteId) ? " (básico de sempre)" : ""}` : " · falta"}</small></span>
+    <small>${formatarNumero(quantidade)} ${esc(i.unidade)}${i.essencial ? "" : " · opcional"}${tem ? ` · você tem${porPreparo && !selecionados.has(i.ingredienteId) ? ` (${esc(nomeIngrediente(porPreparo.ingredienteId))} ${PREPAROS[porPreparo.preparo!].rotulo})` : substitutoMarcado && !selecionados.has(i.ingredienteId) ? ` (${esc(nomeIngrediente(substitutoMarcado))})` : troca ? ` (trocando ${esc(nomeIngrediente(troca.deId).toLowerCase())} por ${esc(nomeIngrediente(troca.paraId).toLowerCase())}${troca.nota ? ` — ${esc(troca.nota)}` : ""})` : basicoAtivo && !selecionados.has(i.ingredienteId) ? " (básico de sempre)" : ""}` : " · falta"}</small></span>
     ${tem ? "" : `<button class="mini-botao" data-acao="comprar" data-valor="${esc(nomeIngrediente(i.ingredienteId))}">Pôr na lista</button>`}</li>`;
   }).join("")}</ul>
   ${minha ? `<p class="nota">Receita sua: o app não inventa estimativa de calorias nem de proteína para ela.</p>` : `<details class="metodo-estimativa"><summary>Calorias e proteína: estimativa por porção</summary>
@@ -1746,16 +1827,38 @@ function telaMais(): string {
     <button class="botao claro" data-acao="validacao-compartilhar">Compartilhar resultado</button>
   </div>
   ${validacaoMensagem ? `<p class="aviso" role="status">${esc(validacaoMensagem)}</p>` : ""}</div>
-  <div class="painel secao-mais"><h3>${icone('<path d="M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3Z"/><path d="m9 12 2 2 4-4.5"/>')} Privacidade</h3>
+  <div class="painel secao-mais" id="privacidade"><h3>${icone('<path d="M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3Z"/><path d="m9 12 2 2 4-4.5"/>')} Privacidade e contato</h3>
   <p>Sem cadastro e sem conta: favoritos, histórico do que você já fez, lista, cardápio, preferências, testes,
   suas receitas cadastradas, sua coleção pessoal importada e — só com o seu
   consentimento — o perfil ${sincronizacaoAtiva
     ? "ficam neste navegador e, porque você ativou a sincronização, uma cópia de favoritas, lista, histórico, cardápio, perfil, preferências e minhas receitas (sem a foto delas) fica no servidor ligada só ao seu código secreto, sem nome nem e-mail. Testes e a coleção pessoal importada nunca saem daqui. Dá para apagar a cópia do servidor na seção de sincronização, acima."
-    : "ficam só neste navegador. A sincronização opcional acima é a única exceção, e só se você ativar com um código secreto e pedir para sincronizar — e mesmo assim a coleção pessoal importada e a foto das suas receitas nunca saem daqui."}
-  Para saber se o app está ajudando, medimos apenas contagens de uso — visitas, quantos
-  ingredientes foram marcados (nunca quais), chegada aos resultados, abertura de receita,
-  favoritar, pôr na lista e feedback — sem nome, e-mail ou texto livre.
-  O feedback só sai daqui se você abrir o GitHub ou copiar o texto, sempre vendo antes o que vai.</p>
+    : "ficam só neste navegador. A sincronização opcional acima é a única exceção, e só se você ativar com um código secreto e pedir para sincronizar — e mesmo assim a coleção pessoal importada e a foto das suas receitas nunca saem daqui."}</p>
+  <h4>📷 Foto da geladeira</h4>
+  <p>A foto só sai do aparelho com o seu <strong>consentimento explícito</strong>, marcado na
+  tela antes de qualquer envio — sem ele, nada é enviado. Com o consentimento, a foto é
+  <strong>reduzida no seu aparelho</strong> e a versão reduzida é enviada ao servidor do app,
+  que a repassa ao <strong>Google (modelo de visão Gemini)</strong> só para listar os itens.
+  <strong>A gente não armazena a foto</strong>: nem no aparelho depois da conferência, nem no
+  servidor. O que volta é uma lista de sugestões para você <strong>confirmar item a item</strong> —
+  nada é marcado sem a sua confirmação, e recusar o envio cai na conferência manual, com a
+  foto só na sua tela. Fotografa só a geladeira ou a despensa: a foto pode mostrar mais do
+  que comida (pessoas, documentos, a casa).</p>
+  <h4>🎙 Voz, importação e contagens de uso</h4>
+  <p>“Falar itens” e o mãos livres usam o reconhecimento de voz do seu navegador, que pode
+  processar o áudio no fornecedor do navegador (no Chrome, o Google) — só enquanto você
+  usa o recurso, nunca em segundo plano. Importar receita por link faz o servidor do app
+  buscar a página que você colou, e a foto dessa receita carrega do site de origem quando
+  você abre a coleção. Para saber se o app está ajudando, medimos apenas contagens de uso —
+  visitas, quantos ingredientes foram marcados (nunca quais), chegada aos resultados,
+  abertura de receita, favoritar, pôr na lista e feedback — sem nome, e-mail ou texto livre.
+  A fonte do app é servida pelo próprio site: abrir o Dá pra Fazer não carrega recurso do
+  Google nem de terceiros antes de você pedir um recurso que precise disso.</p>
+  <h4>💬 Contato</h4>
+  <p>Achou um erro, quer sugerir receita ou falar de privacidade? Usa a seção
+  <strong>“Contar como foi”</strong> aqui na aba Mais: você confere o texto antes e escolhe
+  abrir uma issue pública no GitHub do projeto ou copiar e enviar por onde quiser.
+  O feedback só sai daqui se você abrir o GitHub ou copiar o texto, sempre vendo antes o
+  que vai — não coloque dados pessoais.</p>
   <div class="lista-acoes">
     <button class="botao claro" data-acao="exportar-dados">Exportar meus dados (JSON)</button>
     <button class="botao claro" data-acao="copiar-dados">Copiar dados (JSON)</button>
@@ -1798,6 +1901,15 @@ function renderizar(): void {
     const cursor = campoBusca.selectionStart;
     renderizar();
     const novoCampo = document.querySelector<HTMLInputElement>("#busca");
+    novoCampo?.focus();
+    if (cursor !== null) novoCampo?.setSelectionRange(cursor, cursor);
+  });
+  const campoExclusao = document.querySelector<HTMLInputElement>("#busca-exclusao");
+  campoExclusao?.addEventListener("input", () => {
+    buscaExclusao = campoExclusao.value;
+    const cursor = campoExclusao.selectionStart;
+    renderizar();
+    const novoCampo = document.querySelector<HTMLInputElement>("#busca-exclusao");
     novoCampo?.focus();
     if (cursor !== null) novoCampo?.setSelectionRange(cursor, cursor);
   });
@@ -2079,13 +2191,50 @@ app.addEventListener("click", (evento) => {
   mensagem = "";
   let falarAposRender = false;
   if (acao === "aba") { fecharReceita(); importadaAberta = undefined; aba = valor as Aba; }
-  if (acao === "ingrediente") selecionados.has(valor) ? selecionados.delete(valor) : selecionados.set(valor, { ingredienteId: valor });
+  if (acao === "privacidade") {
+    // Rodapé: abre a aba Mais já na seção de privacidade e contato.
+    fecharReceita();
+    importadaAberta = undefined;
+    aba = "mais";
+    requestAnimationFrame(() => {
+      document.getElementById("privacidade")?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        block: "start",
+      });
+    });
+  }
+  if (acao === "ingrediente") {
+    if (selecionados.has(valor)) selecionados.delete(valor);
+    else {
+      selecionados.set(valor, { ingredienteId: valor });
+      // Marcar é o contrário de excluir: o item volta a poder aparecer.
+      excluidos.delete(valor);
+    }
+  }
+  // "Não tenho / não quero X": exclui o item de todas as receitas
+  // (essencial ou opcional); tocar de novo volta a aceitar.
+  if (acao === "excluir-ingrediente" && INGREDIENTE_POR_ID.has(valor)) {
+    if (excluidos.has(valor)) {
+      excluidos.delete(valor);
+      mensagem = `${nomeIngrediente(valor)} voltou a poder aparecer nas receitas.`;
+    } else {
+      excluidos.add(valor);
+      // Excluído não fica marcado: sairia dos resultados de qualquer jeito.
+      selecionados.delete(valor);
+      mensagem = `Sem ${nomeIngrediente(valor).toLowerCase()}: nenhuma receita com esse item vai aparecer nesta busca.`;
+    }
+  }
+  if (acao === "limpar-excluidos") {
+    excluidos.clear();
+    mensagem = "Exclusões limpas: todos os itens voltaram a poder aparecer.";
+  }
   if (acao === "expandir-categoria") categoriasExpandidas.has(valor) ? categoriasExpandidas.delete(valor) : categoriasExpandidas.add(valor);
   if (acao === "limpar") selecionados.clear();
   // "Tenho isso" do painel de desbloqueio e dos cards: marca o item e
   // recalcula os resultados na hora, sem sair da etapa de receitas.
   if (acao === "tenho-isso" && INGREDIENTE_POR_ID.has(valor)) {
     selecionados.set(valor, { ingredienteId: valor });
+    excluidos.delete(valor);
     mensagem = `${nomeIngrediente(valor)} marcado. Recalculei as receitas com ele.`;
   }
   // Preparo declarado na tela de itens: atributo do item que já está
@@ -2134,7 +2283,7 @@ app.addEventListener("click", (evento) => {
     if (etapa === 4) registrarEvento("chegou_resultados", { quantidade_ingredientes: selecionados.size });
   }
   if (acao === "voltar") etapa = Math.max(1, etapa - 1);
-  if (acao === "reiniciar") { etapa = 1; selecionados.clear(); }
+  if (acao === "reiniciar") { etapa = 1; selecionados.clear(); excluidos.clear(); buscaExclusao = ""; }
   if (acao === "refeicao") filtros.refeicao = filtros.refeicao === valor ? undefined : valor as Meal;
   if (acao === "tempo") filtros.minutosMaximos = filtros.minutosMaximos === Number(valor) ? undefined : Number(valor);
   if (acao === "faltantes") filtros.faltantesMaximos = filtros.faltantesMaximos === Number(valor) ? undefined : Number(valor);
@@ -2237,10 +2386,13 @@ app.addEventListener("click", (evento) => {
   if (acao === "parar-leitura" && suportaLeitura()) window.speechSynthesis.cancel();
   if (acao === "voz") { ouvirIngredientes(); return; }
   if (acao === "voz-marcar" && vozItens) {
-    vozItens.forEach((id) => selecionados.set(id, {
-      ingredienteId: id,
-      ...(vozPreparos.get(id) ? { preparo: vozPreparos.get(id) } : {}),
-    }));
+    vozItens.forEach((id) => {
+      selecionados.set(id, {
+        ingredienteId: id,
+        ...(vozPreparos.get(id) ? { preparo: vozPreparos.get(id) } : {}),
+      });
+      excluidos.delete(id);
+    });
     vozMensagem = "Itens da voz marcados depois da sua confirmação.";
     vozItens = null;
     vozPreparos = new Map();
@@ -2258,7 +2410,10 @@ app.addEventListener("click", (evento) => {
     const confirmados = fotoItens.filter(
       (item) => !item.jaMarcado && fotoConfirmados.has(item.id),
     );
-    confirmados.forEach((item) => selecionados.set(item.id, { ingredienteId: item.id }));
+    confirmados.forEach((item) => {
+      selecionados.set(item.id, { ingredienteId: item.id });
+      excluidos.delete(item.id);
+    });
     mensagem = confirmados.length
       ? `${confirmados.length} ${confirmados.length === 1 ? "item marcado" : "itens marcados"} depois da sua confirmação: ${confirmados.map((item) => item.nome).join(", ")}.`
       : "Nenhum item confirmado, nada foi marcado.";
@@ -2388,7 +2543,10 @@ app.addEventListener("click", (evento) => {
     selecionados.clear();
     perfil.despensa
       .filter((id) => INGREDIENTE_POR_ID.has(id))
-      .forEach((id) => selecionados.set(id, { ingredienteId: id }));
+      .forEach((id) => {
+        selecionados.set(id, { ingredienteId: id });
+        excluidos.delete(id);
+      });
     filtros.dieta = perfil.dieta;
     filtros.restricoes = [...perfil.restricoes];
     filtros.metaProteinaGramas = perfil.metaProteinaGramas;

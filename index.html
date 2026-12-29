@@ -47,9 +47,13 @@
     <link rel="icon" href="./assets/icon-192.png" type="image/png" sizes="192x192" />
     <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&display=swap" rel="stylesheet" />
+    <!--
+      A fonte display (Bricolage Grotesque) é servida pelo próprio site
+      (@font-face em styles.css, arquivos em assets/fontes/): abrir o
+      app não carrega recurso do Google nem de terceiros. Recurso do
+      Google só entra quando a pessoa pede e consente (foto da
+      geladeira, voz do navegador) — ver Mais > Privacidade e contato.
+    -->
     <link rel="stylesheet" href="./styles.css" />
     <!--
       Vercel Web Analytics: só coleta depois de habilitar "Web Analytics"

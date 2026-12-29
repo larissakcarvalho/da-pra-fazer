@@ -4,7 +4,9 @@
  * Estratégia segura para não prender ninguém numa versão velha:
  * - HTML e JS/CSS do app: rede primeiro; cache só como reserva offline.
  * - Imagens e ícones próprios: cache primeiro, atualizando em segundo plano.
- * - Nada de terceiros (fontes, analytics) é interceptado.
+ * - Nada de terceiros (analytics) é interceptado. A fonte display é do
+ *   próprio site (assets/fontes/) e entra no SHELL para o offline
+ *   manter a identidade sem carregar recurso do Google.
  * Ao publicar uma versão nova, incremente VERSAO para limpar caches antigos.
  *
  * O SHELL é o mínimo para o app abrir offline já na segunda visita: página,
@@ -17,7 +19,7 @@
  * continua visível offline. O og.png também fica fora: só serve para
  * compartilhamento, nunca aparece dentro do app.
  */
-const VERSAO = "dpf-v9";
+const VERSAO = "dpf-v10";
 const SHELL = [
   "./",
   "./index.html",
@@ -50,6 +52,8 @@ const SHELL = [
   "./src/lib/recipe-image.js",
   "./src/lib/sincronizacao.js",
   "./assets/logo.svg",
+  "./assets/fontes/bricolage-latin.woff2",
+  "./assets/fontes/bricolage-latin-ext.woff2",
   "./assets/ingredientes.jpg",
   "./assets/icon-192.png",
   "./assets/icon-512.png",

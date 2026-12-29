@@ -29,8 +29,17 @@ navegador, e instalável na tela inicial do celular (PWA).
 - **Entrada acessível:** chips por categoria, busca/digitação, voz com
   confirmação quando o navegador suporta e foto da geladeira para conferência
   manual antes de aplicar qualquer item.
-- **Quantidades aproximadas** e **“usar primeiro o que vai vencer”** no
-  ranking, com explicação.
+- **Atalho dos mais comuns** logo embaixo do hero, para marcar ovo,
+  frango, arroz e companhia sem rolar o catálogo inteiro.
+- **Quantidades aproximadas** e **“usar logo”**: a pessoa marca o que
+  quer aproveitar primeiro e as receitas com esse item sobem no ranking,
+  nomeadas no card — sem validade inventada pelo app.
+- **Substituição explícita:** lista fechada de trocas dirigidas e seguras
+  (ex.: iogurte no lugar de creme de leite); o card diz “trocando X por Y”
+  com a nota de preparo quando a troca muda o cozimento. Nunca silenciosa
+  e nunca para o ingrediente principal.
+- **Excluir ingrediente (“não tenho / não quero X”):** receita que contém
+  o item sai dos resultados, seja ele essencial ou opcional.
 - **Todos os horários:** café da manhã, almoço, lanche, janta e doce.
 - **Fitness** para emagrecer, ganhar massa ou comer melhor, com calorias e
   proteína rotuladas como estimativas por porção.
@@ -136,7 +145,16 @@ receita, favoritar, pôr item na lista e feedback (tipo e canal). Nenhum
 nome, e-mail ou texto livre é enviado. A lista fechada de eventos fica em
 `src/lib/eventos.ts`, que descarta qualquer valor fora do formato seguro
 antes de sair do navegador. O aviso equivalente para quem usa está na aba
-**Mais → Privacidade**.
+**Mais → Privacidade e contato** (link também no rodapé), incluindo a foto
+da geladeira: ela só sai do aparelho com consentimento explícito, é
+reduzida no aparelho, passa pelo Google (modelo de visão Gemini) para
+listar os itens, não é armazenada e nada é marcado sem confirmação item a
+item. A fonte display é servida pelo próprio site (`assets/fontes/`), e
+os headers de segurança (CSP e companhia) ficam em `vercel.json`:
+`connect-src 'self'` cobre as rotas `/api/*` (foto, sincronização,
+importação), o analytics e o fetch do service worker, sem liberar
+terceiros; `img-src` aceita `https:` só para a foto da receita importada
+carregar do site de origem.
 
 ## Limites honestos desta versão
 
