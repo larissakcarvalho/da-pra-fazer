@@ -104,7 +104,7 @@ src/
     importar-link.ts    Coleção pessoal importada por link/texto
     minhas-receitas.ts  Receitas cadastradas pela pessoa
     sincronizacao.ts    Sincronização opcional por código secreto
-    analytics.ts        Eventos mínimos de uso, sem dados pessoais
+    eventos.ts          Eventos mínimos de uso, sem dados pessoais
   main.ts               Interface em etapas
   styles.css            Identidade visual verde, laranja e creme
 tests/
@@ -134,7 +134,7 @@ O que é medido são apenas contagens de uso: visitas, quantidade de
 ingredientes marcados (nunca quais), chegada aos resultados, abertura de
 receita, favoritar, pôr item na lista e feedback (tipo e canal). Nenhum
 nome, e-mail ou texto livre é enviado. A lista fechada de eventos fica em
-`src/lib/analytics.ts`, que descarta qualquer valor fora do formato seguro
+`src/lib/eventos.ts`, que descarta qualquer valor fora do formato seguro
 antes de sair do navegador. O aviso equivalente para quem usa está na aba
 **Mais → Privacidade**.
 

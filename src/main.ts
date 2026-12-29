@@ -11,7 +11,7 @@ import {
   oportunidadePreparo, preparosDaFala, preparosDoIngrediente,
   respeitaDieta, respeitaRestricoes,
 } from "./lib/matching.js";
-import { registrarEvento } from "./lib/analytics.js";
+import { registrarEvento } from "./lib/eventos.js";
 import { imagemReceita } from "./lib/recipe-image.js";
 import { reconhecerFotoGeladeira } from "./lib/geladeira-cliente.js";
 import { itensParaConfirmacao, type ItemParaConfirmacao } from "./lib/geladeira.js";

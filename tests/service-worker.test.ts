@@ -95,3 +95,17 @@ test("servidor local serve .webp e .jpg com o MIME certo", () => {
   assert.ok(serve.includes('".webp": "image/webp"'), "serve.mjs sem MIME de .webp");
   assert.ok(serve.includes('".jpg": "image/jpeg"'), "serve.mjs sem MIME de .jpg");
 });
+
+test("nenhum módulo do app tem nome que bloqueador de anúncios barra", () => {
+  // Relato real (2026-12-29): com bloqueador, analytics.js era barrado pelo
+  // nome e o import de registrarEvento derrubava o app inteiro (página
+  // creme em branco). O módulo se chama eventos.js; não pode voltar.
+  const modulos = arquivosDe(join(dist, "src")).filter((arquivo) => arquivo.endsWith(".js"));
+  for (const modulo of modulos) {
+    assert.ok(
+      !/(analytics|tracking|tracker|gtag)/i.test(modulo),
+      `nome de módulo barrado por bloqueador quebra o app: ./src/${modulo}`,
+    );
+  }
+  assert.ok(urlsDoShell(swDist).includes("./src/lib/eventos.js"), "SHELL precisa incluir eventos.js");
+});
