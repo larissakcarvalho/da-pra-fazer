@@ -9,7 +9,7 @@ import { RECEITAS } from "../src/data/recipes.js";
 import { CATEGORIAS_IMAGEM, categoriaImagemReceita, imagemReceita } from "../src/lib/recipe-image.js";
 
 test("toda receita tem imagem ilustrativa com arquivo existente e alt honesto", () => {
-  assert.equal(RECEITAS.length, 300);
+  assert.equal(RECEITAS.length, 310);
   for (const r of RECEITAS) {
     const imagem = imagemReceita(r);
     assert.ok(CATEGORIAS_IMAGEM.includes(imagem.categoria), r.titulo);

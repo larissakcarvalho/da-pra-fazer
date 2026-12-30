@@ -19,7 +19,7 @@
  * continua visível offline. O og.png também fica fora: só serve para
  * compartilhamento, nunca aparece dentro do app.
  */
-const VERSAO = "dpf-v11";
+const VERSAO = "dpf-v12";
 const SHELL = [
   "./",
   "./index.html",
@@ -41,6 +41,7 @@ const SHELL = [
   "./src/data/receitas-base-aberta.js",
   "./src/data/receitas-camadas.js",
   "./src/data/receitas-expansao.js",
+  "./src/data/receitas-novos-ingredientes.js",
   "./src/data/recipes.js",
   "./src/lib/eventos.js",
   "./src/lib/geladeira.js",
@@ -49,6 +50,7 @@ const SHELL = [
   "./src/lib/interface.js",
   "./src/lib/matching.js",
   "./src/lib/minhas-receitas.js",
+  "./src/lib/pares.js",
   "./src/lib/recipe-image.js",
   "./src/lib/sincronizacao.js",
   "./assets/logo.svg",

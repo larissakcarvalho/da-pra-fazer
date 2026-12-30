@@ -19,7 +19,7 @@ do projeto só inclui `src/` e `tests/`, então um TypeScript em `api/` não
 seria conferido pelo typecheck/build, e importar de `../src/...`
 dependeria de como a Vercel transpila arquivos fora de `api/`. Em `.mjs`
 puro ela roda do jeito que está no repositório. O preço é o catálogo de
-197 ingredientes embutido no arquivo (id e nome, espelho de
+202 ingredientes embutido no arquivo (id e nome, espelho de
 `src/data/ingredients.ts`); o teste de paridade em
 `tests/geladeira.test.ts` falha se as duas listas divergirem, então ao
 mexer no catálogo, atualize os dois lugares.
@@ -63,7 +63,7 @@ e gere outra no Google AI Studio e atualize a variável.
   em pt-BR. Detalhe interno do provedor nunca é repassado.
 - Sucesso: `200` com
   `{ "itens": [{ "id", "nome", "confianca" }], "restantesHoje", "limiteDiario" }`.
-  Só ids do catálogo de 197 ingredientes, nome vindo do catálogo,
+  Só ids do catálogo de 202 ingredientes, nome vindo do catálogo,
   confiança de 0 a 1, ordenado da maior para a menor. Lista vazia é
   resposta válida (nada reconhecido na foto).
 

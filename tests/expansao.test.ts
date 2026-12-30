@@ -2,7 +2,7 @@
  * Testes da expansão do catálogo (receitas-expansao.ts).
  *
  * Protegem o mesmo contrato da base principal: sem duplicar receita
- * existente, só ingredientes do catálogo de 197 itens, passos e temperos
+ * existente, só ingredientes do catálogo de 202 itens, passos e temperos
  * próprios de cada prato, estimativas em faixas plausíveis, matching
  * estrito funcionando (principal marcado libera, substituto explícito
  * satisfaz o genérico, corte específico não vira outro item) e foto
@@ -26,10 +26,10 @@ test("expansão tem 64 receitas, sem duplicar título nem id do restante do cat�
   assert.equal(Object.keys(DETALHES_EXPANSAO).length, 64);
   // A expansão já está integrada em RECEITAS: a "base" aqui é o
   // restante do catálogo (principal + base aberta + camadas + lotes
-  // de cobertura), sem ela.
+  // de cobertura + ingredientes novos), sem ela.
   const idsExpansao = new Set(RECEITAS_EXPANSAO.map((r) => r.id));
   const restante = RECEITAS.filter((r) => !idsExpansao.has(r.id));
-  assert.equal(restante.length, 236);
+  assert.equal(restante.length, 246);
   const titulosBase = new Set(restante.map((r) => r.titulo));
   const idsBase = new Set(restante.map((r) => r.id));
   const titulos = new Set<string>();
@@ -48,7 +48,7 @@ test("expansão tem 64 receitas, sem duplicar título nem id do restante do cat�
 
 test("só usa ingredientes do catálogo, com quantidade e unidade do catálogo", () => {
   const catalogo = new Map(INGREDIENTES.map((i) => [i.id, i]));
-  assert.equal(INGREDIENTES.length, 197);
+  assert.equal(INGREDIENTES.length, 202);
   for (const receita of RECEITAS_EXPANSAO) {
     assert.ok(catalogo.has(receita.principalId), `${receita.titulo}: principal fora do catálogo`);
     const principal = receita.ingredientes.find((i) => i.ingredienteId === receita.principalId);

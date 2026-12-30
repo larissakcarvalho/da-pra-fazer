@@ -79,7 +79,7 @@ function respostaDoModelo(itens: unknown) {
 
 test("catálogo embutido na função serverless é igual ao catálogo do app", async () => {
   const api = await carregarApi();
-  assert.equal(api.CATALOGO_GELADEIRA.length, 197);
+  assert.equal(api.CATALOGO_GELADEIRA.length, 202);
   assert.deepEqual(
     api.CATALOGO_GELADEIRA,
     INGREDIENTES.map((item) => ({ id: item.id, nome: item.nome })),

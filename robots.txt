@@ -1,5 +1,6 @@
 # Dá pra Fazer — receitas rápidas com o que você já tem em casa.
-# Página pública única; pode indexar.
+# Página inicial e páginas por par de ingredientes
+# (/o-que-fazer-com/frango-e-ovo/); pode indexar.
 User-agent: *
 Allow: /
 
