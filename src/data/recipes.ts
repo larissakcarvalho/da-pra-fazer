@@ -18,6 +18,7 @@ import { RECEITAS_EXPANSAO } from "./receitas-expansao.js";
 import { RECEITAS_BASE_ABERTA } from "./receitas-base-aberta.js";
 import { RECEITAS_CAMADAS } from "./receitas-camadas.js";
 import { RECEITAS_LOTES } from "./receitas-lotes.js";
+import { RECEITAS_NOVOS_INGREDIENTES } from "./receitas-novos-ingredientes.js";
 
 /**
  * Quantidade padrão de cada ingrediente para 2 porções, com unidade realista
@@ -35,13 +36,15 @@ const QUANTIDADE_PADRAO: Record<string, [number, string]> = {
   "queijo-mussarela": [120, "g"], "queijo-coalho": [120, "g"],
   "queijo-parmesao": [50, "g"], requeijao: [4, "colheres de sopa"],
   "creme-de-leite": [1, "caixa"], manteiga: [2, "colheres de sopa"],
+  margarina: [2, "colheres de sopa"],
   iogurte: [2, "potes"], "leite-condensado": [1, "lata"],
   tomate: [2, "unidades"], cebola: [1, "unidade"], alho: [3, "dentes"],
   batata: [3, "unidades"], "batata-doce": [2, "unidades"],
   cenoura: [2, "unidades"], abobora: [2, "xícaras em cubos"],
   mandioca: [400, "g"], quiabo: [200, "g"], pimentao: [1, "unidade"],
   "cheiro-verde": [1, "maço"], limao: [2, "unidades"],
-  banana: [2, "unidades"], maca: [1, "unidade"], abacate: [1, "unidade"],
+  banana: [2, "unidades"], "banana-da-terra": [2, "unidades"],
+  maca: [1, "unidade"], abacate: [1, "unidade"],
   alface: [0.5, "pé"], pepino: [1, "unidade"], couve: [1, "maço"],
   espinafre: [1, "maço"], cogumelo: [200, "g"], milho: [1, "xícara"],
   ervilha: [1, "xícara"], jambu: [1, "maço"], pequi: [6, "unidades"],
@@ -49,6 +52,7 @@ const QUANTIDADE_PADRAO: Record<string, [number, string]> = {
   arroz: [1, "xícara"], "arroz-cozido": [2.5, "xícaras"],
   macarrao: [200, "g"], cuscuz: [1, "xícara"],
   "farinha-trigo": [1, "xícara"], "farinha-mandioca": [0.5, "xícara"],
+  "farofa-pronta": [1, "xícara"],
   tapioca: [8, "colheres de sopa"], feijao: [2, "xícaras cozido"],
   "feijao-fradinho": [2, "xícaras cozido"], lentilha: [0.75, "xícara"],
   "grao-de-bico": [1.5, "xícaras cozido"], aveia: [6, "colheres de sopa"],
@@ -90,7 +94,8 @@ const QUANTIDADE_PADRAO: Record<string, [number, string]> = {
   "manga": [1, "unidade"], "abacaxi": [1, "unidade"], "mamao": [1, "unidade"],
   "morango": [1, "caixa"], "uva": [200, "g"], "pera": [1, "unidade"],
   "melancia": [2, "fatias"], "mandioquinha": [300, "g"], "inhame": [300, "g"],
-  "maxixe": [200, "g"], "arroz-integral": [1, "xícara"], "quinoa": [0.75, "xícara"],
+  "maxixe": [200, "g"], "mexerica": [3, "unidades"], "cara": [400, "g"],
+  "arroz-integral": [1, "xícara"], "quinoa": [0.75, "xícara"],
   "feijao-preto": [2, "xícaras cozido"], "feijao-carioca": [2, "xícaras cozido"], "milho-pipoca": [0.5, "xícara"],
   "fuba": [1, "xícara"], "polvilho": [1, "xícara"], "amido-milho": [4, "colheres de sopa"],
   "farinha-rosca": [1, "xícara"], "macarrao-instantaneo": [2, "pacotes"], "milho-lata": [1, "lata"],
@@ -122,21 +127,21 @@ const NUTRICAO_PADRAO: Record<string, [number, number]> = {
   ovo: [280, 24], leite: [225, 12],
   "queijo-mussarela": [360, 26], "queijo-coalho": [384, 26],
   "queijo-parmesao": [210, 18], requeijao: [180, 6],
-  "creme-de-leite": [460, 4], manteiga: [200, 0],
+  "creme-de-leite": [460, 4], manteiga: [200, 0], margarina: [200, 0],
   iogurte: [210, 12], "leite-condensado": [1280, 32],
   tomate: [44, 2], cebola: [44, 1], alho: [13, 1],
   batata: [350, 9], "batata-doce": [360, 6],
   cenoura: [50, 1], abobora: [120, 2],
   mandioca: [640, 6], quiabo: [66, 4], pimentao: [31, 1],
   "cheiro-verde": [10, 1], limao: [34, 1],
-  banana: [210, 2], maca: [95, 0], abacate: [240, 3],
+  banana: [210, 2], "banana-da-terra": [440, 3], maca: [95, 0], abacate: [240, 3],
   alface: [15, 1], pepino: [30, 1], couve: [50, 4],
   espinafre: [40, 5], cogumelo: [44, 6], milho: [260, 9],
   ervilha: [120, 8], jambu: [20, 2], pequi: [200, 2],
   cuxa: [40, 3],
   arroz: [666, 13], "arroz-cozido": [500, 10],
   macarrao: [700, 26], cuscuz: [430, 9],
-  "farinha-trigo": [455, 12], "farinha-mandioca": [290, 1],
+  "farinha-trigo": [455, 12], "farinha-mandioca": [290, 1], "farofa-pronta": [400, 3],
   tapioca: [280, 0], feijao: [460, 30],
   "feijao-fradinho": [440, 28], lentilha: [495, 35],
   "grao-de-bico": [400, 20], aveia: [180, 6],
@@ -178,7 +183,8 @@ const NUTRICAO_PADRAO: Record<string, [number, number]> = {
   "manga": [135, 1], "abacaxi": [300, 3], "mamao": [170, 2],
   "morango": [96, 2], "uva": [138, 1], "pera": [101, 1],
   "melancia": [90, 2], "mandioquinha": [240, 3], "inhame": [294, 4],
-  "maxixe": [40, 2], "arroz-integral": [620, 13], "quinoa": [470, 17],
+  "maxixe": [40, 2], "mexerica": [135, 2], "cara": [390, 6],
+  "arroz-integral": [620, 13], "quinoa": [470, 17],
   "feijao-preto": [454, 30], "feijao-carioca": [460, 30], "milho-pipoca": [340, 6],
   "fuba": [360, 7], "polvilho": [340, 1], "amido-milho": [120, 0],
   "farinha-rosca": [420, 14], "macarrao-instantaneo": [760, 18], "milho-lata": [180, 5],
@@ -400,9 +406,11 @@ const DEFINICOES: ReceitaCurta[] = [
  * Todas as receitas disponíveis para busca e combinação: a base
  * principal (109), a expansão do dia a dia brasileiro (64), o lote
  * da base aberta adaptado do Based Cooking (5), o lote das camadas
- * regional/fitness (12) e os lotes 1 e 2 de cobertura (110: café,
+ * regional/fitness (12), os lotes 1 e 2 de cobertura (110: café,
  * lanche, embutidos, porco, sobras, legumes da feira, vegano e
- * regional simples) — 300 no total.
+ * regional simples) e as receitas dos ingredientes novos (10:
+ * margarina, mexerica, banana-da-terra, farofa pronta e cará) —
+ * 310 no total.
  */
 export const RECEITAS: Recipe[] = [
   ...DEFINICOES.map(montar),
@@ -410,4 +418,5 @@ export const RECEITAS: Recipe[] = [
   ...RECEITAS_BASE_ABERTA,
   ...RECEITAS_CAMADAS,
   ...RECEITAS_LOTES,
+  ...RECEITAS_NOVOS_INGREDIENTES,
 ];

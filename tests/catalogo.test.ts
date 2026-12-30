@@ -24,12 +24,12 @@ const ANTES = {
   temperos: 15,
 } as const;
 
-test("todas as seções cresceram e o total ficou entre 160 e 200", () => {
+test("todas as seções cresceram e o total ficou entre 160 e 220", () => {
   for (const [categoria, antes] of Object.entries(ANTES)) {
     const agora = INGREDIENTES.filter((i) => i.categoria === categoria).length;
     assert.ok(agora > antes, `${categoria}: ${antes} -> ${agora}, não cresceu`);
   }
-  assert.ok(INGREDIENTES.length >= 160 && INGREDIENTES.length <= 200,
+  assert.ok(INGREDIENTES.length >= 160 && INGREDIENTES.length <= 220,
     `total fora da faixa: ${INGREDIENTES.length}`);
 });
 

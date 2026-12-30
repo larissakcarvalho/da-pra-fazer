@@ -1,5 +1,5 @@
 /**
- * Testes dos lotes 1 e 2 de cobertura (+110 receitas, 190 → 300).
+ * Testes dos lotes 1 e 2 de cobertura (+110 receitas, 190 → 300; catálogo em 310 desde os ingredientes novos).
  *
  * Protegem o desenho da expansão: receita curta (no máximo 4 essenciais
  * sem contar básicos de cozinha, com exceções de bolo nomeadas), filtros
@@ -22,11 +22,11 @@ const EXCECOES_BOLO = new Set([
   "bolo-de-laranja-simples",
 ]);
 
-test("lotes somam 110 receitas e o catálogo fecha em 300 sem id repetido", () => {
+test("lotes somam 110 receitas e o catálogo fecha em 310 sem id repetido", () => {
   assert.equal(RECEITAS_LOTES.length, 110);
-  assert.equal(RECEITAS.length, 300);
-  assert.equal(new Set(RECEITAS.map((r) => r.id)).size, 300);
-  assert.equal(new Set(RECEITAS.map((r) => r.titulo)).size, 300);
+  assert.equal(RECEITAS.length, 310);
+  assert.equal(new Set(RECEITAS.map((r) => r.id)).size, 310);
+  assert.equal(new Set(RECEITAS.map((r) => r.titulo)).size, 310);
 });
 
 test("receita nova é curta: até 4 essenciais sem básicos (meta 3)", () => {

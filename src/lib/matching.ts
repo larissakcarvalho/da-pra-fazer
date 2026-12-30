@@ -166,6 +166,19 @@ export const SUBSTITUICOES_DIRIGIDAS: readonly SubstituicaoUsada[] = [
   // Gorduras de refogar/assar: manteiga queima antes do óleo.
   { deId: "manteiga", paraId: "azeite-oleo", nota: "para refogar e assar salgado funciona; em bolo muda a textura" },
   { deId: "azeite-oleo", paraId: "manteiga", nota: "manteiga queima mais fácil: fogo médio-baixo" },
+  // Margarina e manteiga: mesma função na frigideira e no bolo, sabor
+  // diferente. As flags são as mesmas (margarina pode levar leite), então
+  // a troca nunca fura filtro de dieta nem de restrição.
+  { deId: "manteiga", paraId: "margarina", nota: "funciona igual na frigideira e no bolo; o sabor fica menos amanteigado" },
+  { deId: "margarina", paraId: "manteiga", nota: "manteiga queima mais fácil: fogo médio-baixo" },
+  // Cítricos de comer e de suco: mexerica é mais doce e menos ácida.
+  { deId: "laranja", paraId: "mexerica", nota: "mexerica é mais doce e menos ácida: prova e acerta o açúcar" },
+  { deId: "mexerica", paraId: "laranja", nota: "laranja é mais ácida: pode pedir um pouco mais de açúcar" },
+  // Raízes de cozinhar parecidas: cará e inhame trocam em sopa e cozido.
+  // Banana-da-terra NÃO troca com banana comum (uma é de fritar/cozinhar,
+  // a outra de comer crua) e farofa pronta não troca com farinha crua.
+  { deId: "inhame", paraId: "cara", nota: "cará cozinha um pouco mais rápido: fica de olho no ponto" },
+  { deId: "cara", paraId: "inhame", nota: "inhame demora um pouco mais e engrossa mais o caldo" },
   // Queijos fatiáveis/raláveis parecidos; coalho não derrete igual.
   { deId: "queijo-mussarela", paraId: "queijo-prato" },
   { deId: "queijo-prato", paraId: "queijo-mussarela" },

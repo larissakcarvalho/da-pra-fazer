@@ -16,12 +16,14 @@ navegador, e instalável na tela inicial do celular (PWA).
 - **Matching estrito:** receita cujo ingrediente principal não foi escolhido
   nunca entra em “dá pra fazer agora”. Peixe genérico não conta como
   sardinha, por exemplo.
-- **197 itens marcáveis** em quatro seções (geladeira e freezer, hortifruti,
+- **202 itens marcáveis** em quatro seções (geladeira e freezer, hortifruti,
   despensa e temperos), com cortes de carne e tipos de peixe como itens
   próprios: patinho, acém, músculo, peito de frango, tilápia, bode e por aí
   vai. Corte específico satisfaz o item genérico da receita (patinho conta
   como “carne”), nunca outro corte ou espécie (patinho não conta como
-  carne moída).
+  carne moída). Margarina, mexerica/tangerina, banana-da-terra, farofa
+  pronta e cará também são itens próprios, com sinônimos de busca e voz
+  (bergamota, mimosa, banana comprida...).
 - **Resultados em camadas:** “dá pra fazer agora”, “quase lá” e “vale
   comprar um item”, sempre com o que falta explicado.
 - **Fluxo em etapas:** ingredientes → o que quer agora → dieta, restrições e
@@ -47,7 +49,7 @@ navegador, e instalável na tela inicial do celular (PWA).
   pescetariano, sem glúten, sem leite, sem lactose, sem ovo e sem açúcar.
 - **Espaço de temperos em cada receita:** quantidade, momento de uso,
   essencial ou opcional e substituições.
-- **300 receitas** com redação própria: base principal com uma de cada
+- **310 receitas** com redação própria: base principal com uma de cada
   estado brasileiro e do DF e culinárias do mundo, expansão brasileira do
   dia a dia, regional de verdade com Ceará primeiro (baião, peixada,
   cuscuz com ovo e queijo coalho, mungunzá salgado), proteicas rápidas e
@@ -57,6 +59,14 @@ navegador, e instalável na tela inicial do celular (PWA).
   5 receitas adaptadas de dados factuais
   do Based Cooking (domínio público/The Unlicense, passos reescritos).
   Versões rápidas de pratos tradicionais são rotuladas como adaptadas.
+- **Páginas por par de ingredientes:** “o que fazer com frango e ovo?”
+  tem URL própria e compartilhável
+  (https://da-pra-fazer-two.vercel.app/o-que-fazer-com/frango-e-ovo/),
+  gerada no build só para pares com pelo menos 2 receitas reais que usam
+  os dois itens como essenciais, com o que mais cada receita pede e link
+  para abrir o app já com os dois marcados. Índice em
+  https://da-pra-fazer-two.vercel.app/o-que-fazer-com/ e todas as URLs
+  no sitemap.
 - **Minhas receitas:** cadastro das receitas da própria pessoa (começa
   vazio), com foto opcional do aparelho, exportar/importar JSON e entrada
   nos resultados pelo mesmo matching estrito, sem calorias inventadas.

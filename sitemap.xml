@@ -1,10 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Dá pra Fazer: aplicativo de página única; a página inicial é a
-     única URL pública indexável (receitas abrem por âncora). -->
+<!-- Referência mínima. O sitemap publicado é gerado no build
+     (scripts/build.mjs): página inicial, índice de pares e uma URL por
+     par de ingredientes com pelo menos 2 receitas reais que usam os
+     dois itens como essenciais (/o-que-fazer-com/frango-e-ovo/). -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://da-pra-fazer-two.vercel.app/</loc>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://da-pra-fazer-two.vercel.app/o-que-fazer-com/</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
   </url>
 </urlset>

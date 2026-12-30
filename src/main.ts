@@ -12,6 +12,7 @@ import {
   respeitaDieta, respeitaRestricoes, substituicaoDirigida,
 } from "./lib/matching.js";
 import { registrarEvento } from "./lib/eventos.js";
+import { ingredientesDoLink } from "./lib/pares.js";
 import { imagemReceita } from "./lib/recipe-image.js";
 import { reconhecerFotoGeladeira } from "./lib/geladeira-cliente.js";
 import { itensParaConfirmacao, type ItemParaConfirmacao } from "./lib/geladeira.js";
@@ -2936,6 +2937,18 @@ function sincronizarComHash(): void {
     pararMaosLivres();
     receitaAberta = undefined;
   }
+}
+/**
+ * Link de página de par (/?ingredientes=frango,ovo): a pessoa clicou em
+ * "ver receitas com frango e ovo", então os dois itens já entram marcados
+ * e a tela abre nos resultados. É a única exceção ao começo limpo, e só
+ * vale para ids que existem no catálogo. Abrir o app sem o parâmetro
+ * continua sem nada pré-selecionado.
+ */
+const itensDoLink = ingredientesDoLink(location.search, INGREDIENTES);
+if (itensDoLink.length) {
+  for (const id of itensDoLink) selecionados.set(id, { ingredienteId: id });
+  etapa = 4;
 }
 sincronizarComHash();
 window.addEventListener("hashchange", () => { sincronizarComHash(); renderizar(); });

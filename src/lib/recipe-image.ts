@@ -113,12 +113,12 @@ export function categoriaImagemReceita(r: Recipe): RecipeImageCategory {
   if (r.principalId === "ovo") return "ovo";
   // Farofa é acompanhamento brasileiro: a foto do arroz soltinho
   // combina mais que a do feijão escuro.
-  if (["arroz", "arroz-cozido", "farinha-mandioca"].includes(r.principalId)) return "arroz-brasileiro";
+  if (["arroz", "arroz-cozido", "farinha-mandioca", "farofa-pronta"].includes(r.principalId)) return "arroz-brasileiro";
   if (["macarrao", "macarrao-instantaneo"].includes(r.principalId)) return "massa-italiana";
   // Batata e raízes: a foto da tortilla espanhola de batata é a mais
   // próxima entre as categorias existentes.
-  if (["batata", "batata-doce", "mandioca", "mandioquinha", "inhame"].includes(r.principalId)) return "europeia";
-  if (["cuscuz", "tapioca", "aveia", "banana", "iogurte", "farinha-trigo", "fuba", "polvilho", "maca", "mamao"].includes(r.principalId)) return "cafe-da-manha";
+  if (["batata", "batata-doce", "mandioca", "mandioquinha", "inhame", "cara", "banana-da-terra"].includes(r.principalId)) return "europeia";
+  if (["cuscuz", "tapioca", "aveia", "banana", "iogurte", "farinha-trigo", "fuba", "polvilho", "maca", "mamao", "mexerica", "margarina"].includes(r.principalId)) return "cafe-da-manha";
   if (r.refeicoes.includes("lanche") && !r.refeicoes.includes("almoco")) return "lanche";
   return "salada-vegetariano";
 }
@@ -240,9 +240,10 @@ export const FOTOS_PRATO: ReadonlySet<string> = new Set([
   "vitamina-de-banana-com-aveia",
   "wrap-de-frango-com-alface",
   "yakisoba-de-frango",
-  // Expansão do dia a dia (64), base aberta (5) e camadas
-  // regional/fitness (12) e lotes 1 e 2 de cobertura (110,
-  // cobertura fechada em 300/300).
+  // Expansão do dia a dia (64), base aberta (5), camadas
+  // regional/fitness (12) e lotes 1 e 2 de cobertura (110).
+  // As 10 receitas dos ingredientes novos ainda não têm foto
+  // própria: caem no fallback honesto de categoria.
   ...FOTOS_PRATO_EXPANSAO,
   ...FOTOS_PRATO_BASE_ABERTA,
   ...FOTOS_PRATO_CAMADAS,

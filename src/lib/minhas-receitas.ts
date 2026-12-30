@@ -8,7 +8,7 @@
  * continua nunca entrando em "dá pra fazer agora".
  *
  * Decisões de modelo:
- * - Ingredientes só do catálogo do app (os mesmos 197 itens da tela de
+ * - Ingredientes só do catálogo do app (os mesmos 202 itens da tela de
  *   seleção), com quantidade e unidade. É o que permite o matching, os
  *   filtros de dieta/restrição e o "tenho isso" funcionarem sem tradução.
  *   Item fora do catálogo é recusado na validação com mensagem clara;
@@ -100,7 +100,7 @@ export const REFEICOES_MINHA_RECEITA: readonly Meal[] = [
 
 /** Um ingrediente da receita própria, sempre item do catálogo. */
 export interface IngredienteMinhaReceita {
-  /** Id do catálogo de 197 ingredientes (ex.: "ovo", "cuscuz"). */
+  /** Id do catálogo de 202 ingredientes (ex.: "ovo", "cuscuz"). */
   ingredienteId: string;
   quantidade: number;
   /** Unidade da quantidade; o padrão é a unidade do catálogo. */

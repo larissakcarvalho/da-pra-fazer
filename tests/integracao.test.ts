@@ -57,7 +57,7 @@ test("base aberta: 5 receitas do Based Cooking com fonte e licença na observaç
     // Integradas de verdade no catálogo, não só definidas.
     assert.ok(RECEITAS.some((r) => r.id === receita.id), receita.id);
   }
-  assert.equal(RECEITAS.length, 300);
+  assert.equal(RECEITAS.length, 310);
 });
 
 test("base aberta: as 5 receitas têm foto própria do prato", () => {

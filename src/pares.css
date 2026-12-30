@@ -1,0 +1,131 @@
+/*
+ * Páginas por par de ingredientes (/o-que-fazer-com/frango-e-ovo/),
+ * geradas no build por scripts/build.mjs a partir de src/lib/pares.ts.
+ * Mesma identidade do app: verde fresco, laranja queimado e creme.
+ * Arquivo próprio (e não <style> na página) porque a CSP do site só
+ * aceita estilo do próprio domínio.
+ */
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 500 800;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url("./assets/fontes/bricolage-latin.woff2") format("woff2");
+}
+
+:root {
+  --verde: #17663a;
+  --verde-escuro: #0e4a29;
+  --verde-claro: #e7f2e4;
+  --laranja: #f2762e;
+  --laranja-forte: #c6530d;
+  --creme: #fff7e8;
+  --papel: #fffdf7;
+  --tinta: #1a2e20;
+  --tinta-suave: #4c5f52;
+  --linha: #eadfc6;
+  --display: "Bricolage Grotesque", ui-rounded, system-ui, sans-serif;
+  --texto: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  color: var(--tinta);
+  font-family: var(--texto);
+  line-height: 1.55;
+  background: var(--creme);
+}
+
+.pagina {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 3rem;
+}
+
+.marca {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 1.15rem;
+  color: var(--verde);
+  text-decoration: none;
+}
+
+h1 {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: clamp(1.9rem, 6vw, 2.6rem);
+  line-height: 1.12;
+  margin: 1.4rem 0 0.6rem;
+  color: var(--verde-escuro);
+}
+
+.intro { color: var(--tinta-suave); font-size: 1.05rem; margin: 0 0 1.2rem; }
+
+.botao {
+  display: inline-block;
+  background: var(--laranja);
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+  padding: 0.8rem 1.3rem;
+  border-radius: 999px;
+  box-shadow: 0 8px 20px rgb(198 83 13 / 0.25);
+}
+.botao:hover, .botao:focus-visible { background: var(--laranja-forte); }
+
+.receitas { list-style: none; margin: 1.6rem 0 0; padding: 0; display: grid; gap: 0.9rem; }
+
+.receita {
+  background: var(--papel);
+  border: 1px solid var(--linha);
+  border-radius: 20px;
+  padding: 1rem 1.15rem;
+}
+
+.receita h2 {
+  font-family: var(--display);
+  font-size: 1.25rem;
+  margin: 0 0 0.3rem;
+}
+.receita h2 a { color: var(--verde-escuro); text-decoration: none; }
+.receita h2 a:hover, .receita h2 a:focus-visible { text-decoration: underline; }
+
+.meta { color: var(--tinta-suave); margin: 0.15rem 0; font-size: 0.95rem; }
+.tambem-pede { margin: 0.35rem 0 0; font-size: 0.95rem; }
+
+.relacionados { margin-top: 2.2rem; }
+.relacionados h2 {
+  font-family: var(--display);
+  font-size: 1.3rem;
+  color: var(--verde-escuro);
+  margin: 0 0 0.7rem;
+}
+.relacionados ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.relacionados a {
+  display: inline-block;
+  background: var(--verde-claro);
+  color: var(--verde-escuro);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.92rem;
+  padding: 0.45rem 0.85rem;
+  border-radius: 999px;
+}
+.relacionados a:hover, .relacionados a:focus-visible { background: var(--verde); color: #fff; }
+
+.lista-pares { columns: 2; column-gap: 2rem; margin: 1.4rem 0 0; padding-left: 1.1rem; }
+.lista-pares li { break-inside: avoid; margin-bottom: 0.45rem; }
+.lista-pares a { color: var(--verde-escuro); }
+@media (max-width: 34rem) { .lista-pares { columns: 1; } }
+
+.rodape {
+  margin-top: 2.6rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--linha);
+  color: var(--tinta-suave);
+  font-size: 0.92rem;
+}
+.rodape a { color: var(--verde); }
