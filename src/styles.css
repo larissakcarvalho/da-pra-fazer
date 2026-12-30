@@ -124,6 +124,16 @@ p { text-wrap: pretty; }
   box-shadow: 0 7px 16px rgb(23 102 58 / 0.25);
 }
 
+/* Link de pular para o conteúdo: invisível até receber foco pelo
+   teclado, para quem navega sem mouse não atravessar o menu sempre. */
+.pular-conteudo {
+  position: absolute; left: 0.75rem; top: -4rem; z-index: 40;
+  padding: 0.7rem 1.1rem; border-radius: 999px;
+  background: var(--verde-escuro); color: #fff; font-weight: 850;
+  text-decoration: none; transition: top 0.15s ease;
+}
+.pular-conteudo:focus-visible { top: 0.75rem; }
+
 main { max-width: 70rem; margin: 0 auto; padding: 0.95rem 0.75rem 2.2rem; }
 main.com-barra { padding-bottom: 8rem; }
 
@@ -265,9 +275,9 @@ main.com-barra { padding-bottom: 8rem; }
   background: #fffdf7; color: var(--tinta); font-size: 1.02rem;
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
 }
-.busca input::placeholder { color: #8a9a8c; }
+.busca input::placeholder { color: #5f7263; }
 .busca input:focus {
-  outline: none; border-color: var(--verde); background: #fff;
+  outline: 3px solid var(--verde); outline-offset: 1px; border-color: var(--verde); background: #fff;
   box-shadow: 0 0 0 4px rgb(23 102 58 / 0.15);
 }
 .busca-acoes { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 0.65rem; }
@@ -454,7 +464,7 @@ main.com-barra { padding-bottom: 8rem; }
   background: var(--creme); color: var(--tinta); font-size: 1rem;
 }
 .campo select:focus, .campo input:focus, .campo textarea:focus {
-  outline: none; border-color: var(--verde); background: #fff;
+  outline: 3px solid var(--verde); outline-offset: 1px; border-color: var(--verde); background: #fff;
   box-shadow: 0 0 0 4px rgb(23 102 58 / 0.15);
 }
 
@@ -541,6 +551,13 @@ main.com-barra { padding-bottom: 8rem; }
   background: #fdeee2; border-color: var(--laranja-claro);
   color: var(--laranja-forte); font-weight: 850;
 }
+/* Aviso de quantidade curta no card: mesmo laranja do "usar logo",
+   porque é atenção, não erro — a pessoa tem o item, só não o bastante. */
+.meta-pilulas li.pilula-quantidade-curta {
+  background: #fdeee2; border-color: var(--laranja-claro);
+  color: var(--laranja-forte); font-weight: 850;
+}
+.faltante-curta { color: var(--laranja-forte); font-weight: 800; font-size: 0.88rem; }
 .meta-pilulas.claras li {
   background: rgb(255 247 232 / 0.16); border-color: rgb(255 247 232 / 0.35); color: var(--creme);
 }
@@ -842,9 +859,9 @@ footer strong { color: var(--tinta); font-size: 1.06rem; }
   border: 2px solid #eadfc6; border-radius: 999px;
   background: #fffdf7; color: var(--tinta); font-size: 0.9rem;
 }
-.lista-adicionar input::placeholder { color: #8a9a8c; }
+.lista-adicionar input::placeholder { color: #5f7263; }
 .lista-adicionar input:focus {
-  outline: none; border-color: var(--verde); background: #fff;
+  outline: 3px solid var(--verde); outline-offset: 1px; border-color: var(--verde); background: #fff;
   box-shadow: 0 0 0 4px rgb(23 102 58 / 0.15);
 }
 .lista-adicionar .botao { padding-inline: 1rem; font-size: 0.96rem; white-space: nowrap; }
@@ -883,9 +900,9 @@ footer strong { color: var(--tinta); font-size: 1.06rem; }
   border: 2px solid #eadfc6; border-radius: 1.2rem;
   background: #fffdf7; color: var(--tinta); font-size: 1rem; line-height: 1.45;
 }
-.feedback-campo textarea::placeholder { color: #8a9a8c; }
+.feedback-campo textarea::placeholder { color: #5f7263; }
 .feedback-campo textarea:focus {
-  outline: none; border-color: var(--verde); background: #fff;
+  outline: 3px solid var(--verde); outline-offset: 1px; border-color: var(--verde); background: #fff;
   box-shadow: 0 0 0 4px rgb(23 102 58 / 0.15);
 }
 .feedback-previa { margin: 0.4rem 0 1rem; }
@@ -1322,7 +1339,7 @@ footer strong { color: var(--tinta); font-size: 1.06rem; }
 .minha-quantidade input { width: 5.5rem; }
 .minha-unidade input { width: 8rem; }
 .minha-quantidade input:focus, .minha-unidade input:focus {
-  outline: none; border-color: var(--verde);
+  outline: 3px solid var(--verde); outline-offset: 1px; border-color: var(--verde);
   box-shadow: 0 0 0 4px rgb(23 102 58 / 0.15);
 }
 .minha-essencial, .minha-principal {
@@ -1371,7 +1388,7 @@ footer strong { color: var(--tinta); font-size: 1.06rem; }
 }
 .importar-campo textarea { resize: vertical; line-height: 1.45; }
 .importar-campo input:focus, .importar-campo textarea:focus {
-  outline: none; border-color: var(--verde); background: #fff;
+  outline: 3px solid var(--verde); outline-offset: 1px; border-color: var(--verde); background: #fff;
   box-shadow: 0 0 0 4px rgb(23 102 58 / 0.15);
 }
 .importar-receita > button, .importar-colar > button { width: 100%; justify-content: center; }
@@ -1521,7 +1538,7 @@ footer strong { color: var(--tinta); font-size: 1.06rem; }
 .busca input { min-height: 3.3rem; }
 .busca-acoes .botao { min-height: 3rem; }
 .busca input::placeholder, .lista-adicionar input::placeholder,
-.feedback-campo textarea::placeholder { color: #71816f; }
+.feedback-campo textarea::placeholder { color: #5f7263; }
 
 /* Painéis e grupos: menos respiro interno, mesma hierarquia. */
 .painel { padding: 1.15rem 1.05rem; margin: 0.85rem 0; }

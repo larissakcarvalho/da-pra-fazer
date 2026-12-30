@@ -23,6 +23,7 @@
     <meta property="og:image" content="https://da-pra-fazer-two.vercel.app/assets/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:alt" content="Dá pra Fazer: tela do aplicativo em verde, laranja e creme perguntando “O que tem aí hoje?”" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Dá pra Fazer — o que tem aí hoje?" />
@@ -54,6 +55,9 @@
       Google só entra quando a pessoa pede e consente (foto da
       geladeira, voz do navegador) — ver Mais > Privacidade e contato.
     -->
+    <!-- Fonte display do próprio site: preload evita a troca de fonte
+         visível no título sem carregar nada de terceiros. -->
+    <link rel="preload" href="./assets/fontes/bricolage-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="./styles.css" />
     <!--
       Vercel Web Analytics: só coleta depois de habilitar "Web Analytics"

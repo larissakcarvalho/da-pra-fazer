@@ -22,7 +22,7 @@ import {
 } from "./lib/sincronizacao.js";
 import {
   BASICOS_SUGERIDOS, DIAS_SEMANA, METODO_ESTIMATIVA, alternativasDoDia,
-  basicosParaMatching, cartaoCompartilhavel, cronometroZerado, decorridoCronometro, escalarQuantidade,
+  basicosParaMatching, buscarIngredientes, cartaoCompartilhavel, cronometroZerado, decorridoCronometro, escalarQuantidade,
   feitaEm, formatarCronometro, formatarNumero, gerarSemana, hashDaReceita,
   idDaHash, iniciarCronometro, interpretarComandoVoz, itensDaFala, limparComprados,
   listaDaSemana, migrarLista, migrarSemana, pacoteExportacao, pausarCronometro,
@@ -405,7 +405,7 @@ function cabecalho(): string {
   return `<header class="topo">
   <div class="marca"><strong>Dá pra Fazer</strong></div>
   <nav class="abas" aria-label="Áreas do aplicativo">${abas.map(([id, rotulo]) =>
-    `<button data-acao="aba" data-valor="${id}" aria-current="${aba === id ? "page" : "false"}">${iconeAba(id)}<span>${rotulo}</span></button>`).join("")}</nav></header>`;
+    `<button data-acao="aba" data-valor="${id}"${aba === id ? ' aria-current="page"' : ""}>${iconeAba(id)}<span>${rotulo}</span></button>`).join("")}</nav></header>`;
 }
 
 function barraAcao(texto: string, botao: string, acao = "avancar", voltar = false): string {
@@ -430,7 +430,7 @@ function paginaCabeca(titulo: string, subtitulo?: string): string {
 /** Card vazio tracejado com a ilustração gastronômica própria do projeto. */
 function cardVazio(titulo: string, texto: string, botao = ""): string {
   return `<div class="card-vazio">
-  <div class="card-vazio-arte"><img src="./assets/ingredientes.jpg" alt="Foto editorial de tigela verde de massa com tomate e manjericão, ovo frito, cenoura, limão, pimenta e queijo sobre linho creme" /></div>
+  <div class="card-vazio-arte"><img src="./assets/ingredientes.jpg" width="800" height="800" loading="lazy" decoding="async" alt="Foto editorial de tigela verde de massa com tomate e manjericão, ovo frito, cenoura, limão, pimenta e queijo sobre linho creme" /></div>
   <h3>${titulo}</h3><p>${texto}</p>${botao}</div>`;
 }
 
@@ -481,11 +481,7 @@ function atalhoComuns(): string {
  */
 function painelExclusao(): string {
   const termo = normalizarTexto(buscaExclusao);
-  const candidatos = termo
-    ? INGREDIENTES.filter((i) =>
-        normalizarTexto(`${i.nome} ${(i.sinonimos ?? []).join(" ")}`).includes(termo),
-      ).slice(0, 24)
-    : [];
+  const candidatos = termo ? buscarIngredientes(INGREDIENTES, buscaExclusao).slice(0, 24) : [];
   return `<div class="exclusao" role="group" aria-label="Excluir ingrediente das receitas">
   <h3>🚫 Não tenho ou não quero algum item?</h3>
   <p>Exclui aqui e nenhuma receita com esse item aparece — nem como
@@ -667,7 +663,7 @@ function etapaIngredientes(): string {
     return (pa === -1 ? 999 : pa) - (pb === -1 ? 999 : pb);
   });
   const termo = normalizarTexto(busca);
-  const visiveis = INGREDIENTES.filter((i) => !termo || normalizarTexto(`${i.nome} ${(i.sinonimos ?? []).join(" ")}`).includes(termo));
+  const visiveis = buscarIngredientes(INGREDIENTES, busca);
   return `${indicadorEtapas()}${hero()}${atalhoComuns()}<section class="ingredientes-secao" id="ingredientes">
   <div class="painel-cabeca ingredientes-cabeca"><h2>Marca o que tem em casa</h2></div>
   <div class="busca">
@@ -727,7 +723,9 @@ function etapaIngredientes(): string {
     <p><strong>Nada com esse nome por aqui.</strong><br />Tenta outro termo ou limpa a busca pra ver tudo.</p></div>`}
   ${painelExclusao()}
   ${selecionados.size ? `<div class="quantidades"><h3>Quantidade e usar logo</h3>
-  <p class="quantidades-dica">Opcional: a quantidade ajuda a acertar a porção. Marca
+  <p class="quantidades-dica">Opcional: a quantidade ajuda a acertar a porção. Se marcar
+  menos do que uma receita pede (1 ovo para uma receita de 4), ela não entra em
+  “dá pra fazer agora” — o card avisa a quantidade curta, com os números. Marca
   <strong>“usar logo”</strong> no que você quer aproveitar primeiro e as receitas com
   esse item sobem no ranking — a gente não adivinha validade, quem sabe é você.</p>
   ${[...selecionados.values()].map((item) => {
@@ -843,7 +841,7 @@ function cartaoReceita(resultado: ReturnType<typeof combinarReceitas>[number]): 
   <ul class="meta-pilulas">
     <li>⏱ ${r.minutos} min</li><li>🍽 ${r.porcoes} porç${r.porcoes > 1 ? "ões" : "ão"}</li>
     <li>${rotuloDificuldade(r)}</li><li>🍳 ${rotuloPanelas(r)}</li>
-    <li>${esc(r.culinaria)}${r.uf ? ` · ${r.uf}` : ""}</li>${r.versaoAdaptada ? "<li>versão adaptada</li>" : ""}${resultado.itensUsarLogo.length ? `<li class="pilula-usar-logo">⏰ usa logo: ${resultado.itensUsarLogo.map((id) => esc(nomeIngrediente(id).toLowerCase())).join(", ")}</li>` : ""}${seloJaFez(r.id)}
+    <li>${esc(r.culinaria)}${r.uf ? ` · ${r.uf}` : ""}</li>${r.versaoAdaptada ? "<li>versão adaptada</li>" : ""}${resultado.itensUsarLogo.length ? `<li class="pilula-usar-logo">⏰ usa logo: ${resultado.itensUsarLogo.map((id) => esc(nomeIngrediente(id).toLowerCase())).join(", ")}</li>` : ""}${resultado.quantidadesInsuficientes.map((curta) => `<li class="pilula-quantidade-curta">⚠ quantidade curta: ${esc(nomeIngrediente(curta.marcadoId).toLowerCase())} ${formatarNumero(curta.tem)} de ${formatarNumero(curta.precisa)} ${esc(curta.unidade)}</li>`).join("")}${seloJaFez(r.id)}
   </ul>
   <p class="receita-explicacao">${esc(resultado.explicacao)}</p>
   ${resultado.faltantesEssenciais.length ? `<div class="faltantes-acoes">
@@ -852,6 +850,11 @@ function cartaoReceita(resultado: ReturnType<typeof combinarReceitas>[number]): 
       // Corte já marcado sem preparo (patinho) + faltante carne moída:
       // oferece declarar o preparo no item que já existe, em vez de
       // marcar um segundo item e duplicar a quantidade do mesmo pedaço.
+      const curta = resultado.quantidadesInsuficientes.find((c) => c.ingredienteId === id);
+      if (curta) {
+        return `<span class="faltante-item">${esc(nomeIngrediente(id))}
+      <span class="faltante-curta">você marcou ${formatarNumero(curta.tem)} de ${formatarNumero(curta.precisa)} ${esc(curta.unidade)}</span></span>`;
+      }
       const oportunidade = oportunidadePreparo([...selecionados.values()], id);
       return oportunidade
         ? `<span class="faltante-item">${esc(nomeIngrediente(id))}
@@ -1054,9 +1057,19 @@ function detalheReceita(r: Recipe): string {
       : undefined;
     const tem = selecionados.has(i.ingredienteId) || Boolean(substitutoMarcado) || Boolean(porPreparo) || basicoAtivo || Boolean(troca);
     const quantidade = escalarQuantidade(i.quantidade, r.porcoes, porcoes, i.unidade);
-    return `<li class="${tem ? "tem" : "falta"}"><span class="check" aria-hidden="true">${tem ? "✓" : "!"}</span>
+    // Quantidade curta também no detalhe: marcou 1 ovo e aqui pede 4,
+    // o "você tem" sozinho enganava. Compara com a quantidade já
+    // escalada para as porções escolhidas na tela.
+    const selecaoDoItem = selecionados.get(i.ingredienteId) ?? porPreparo
+      ?? (substitutoMarcado ? selecionados.get(substitutoMarcado) : undefined)
+      ?? (troca ? selecionados.get(troca.paraId) : undefined);
+    const curta = selecaoDoItem?.quantidadeAproximada !== undefined
+      && selecaoDoItem.quantidadeAproximada < quantidade
+      ? selecaoDoItem.quantidadeAproximada
+      : undefined;
+    return `<li class="${tem && curta === undefined ? "tem" : "falta"}"><span class="check" aria-hidden="true">${tem && curta === undefined ? "✓" : "!"}</span>
     <span class="check-texto"><strong>${esc(nomeIngrediente(i.ingredienteId))}</strong>
-    <small>${formatarNumero(quantidade)} ${esc(i.unidade)}${i.essencial ? "" : " · opcional"}${tem ? ` · você tem${porPreparo && !selecionados.has(i.ingredienteId) ? ` (${esc(nomeIngrediente(porPreparo.ingredienteId))} ${PREPAROS[porPreparo.preparo!].rotulo})` : substitutoMarcado && !selecionados.has(i.ingredienteId) ? ` (${esc(nomeIngrediente(substitutoMarcado))})` : troca ? ` (trocando ${esc(nomeIngrediente(troca.deId).toLowerCase())} por ${esc(nomeIngrediente(troca.paraId).toLowerCase())}${troca.nota ? ` — ${esc(troca.nota)}` : ""})` : basicoAtivo && !selecionados.has(i.ingredienteId) ? " (básico de sempre)" : ""}` : " · falta"}</small></span>
+    <small>${formatarNumero(quantidade)} ${esc(i.unidade)}${i.essencial ? "" : " · opcional"}${curta !== undefined ? ` · quantidade curta: você marcou ${formatarNumero(curta)} ${esc(i.unidade)} — reduz as porções ou completa` : tem ? ` · você tem${porPreparo && !selecionados.has(i.ingredienteId) ? ` (${esc(nomeIngrediente(porPreparo.ingredienteId))} ${PREPAROS[porPreparo.preparo!].rotulo})` : substitutoMarcado && !selecionados.has(i.ingredienteId) ? ` (${esc(nomeIngrediente(substitutoMarcado))})` : troca ? ` (trocando ${esc(nomeIngrediente(troca.deId).toLowerCase())} por ${esc(nomeIngrediente(troca.paraId).toLowerCase())}${troca.nota ? ` — ${esc(troca.nota)}` : ""})` : basicoAtivo && !selecionados.has(i.ingredienteId) ? " (básico de sempre)" : ""}` : " · falta"}</small></span>
     ${tem ? "" : `<button class="mini-botao" data-acao="comprar" data-valor="${esc(nomeIngrediente(i.ingredienteId))}">Pôr na lista</button>`}</li>`;
   }).join("")}</ul>
   ${minha ? `<p class="nota">Receita sua: o app não inventa estimativa de calorias nem de proteína para ela.</p>` : `<details class="metodo-estimativa"><summary>Calorias e proteína: estimativa por porção</summary>
@@ -1289,9 +1302,7 @@ function formularioMinhaReceita(): string {
   const termo = normalizarTexto(buscaIngredienteMinha);
   const comuns = ["ovo", "frango", "arroz", "feijao", "macarrao", "tomate", "cebola", "alho", "batata", "cenoura", "queijo-mussarela", "leite", "farinha-trigo", "cuscuz", "tapioca", "banana", "carne-moida", "atum", "sardinha", "azeite-oleo"];
   const candidatos = termo
-    ? INGREDIENTES.filter((i) =>
-        normalizarTexto(`${i.nome} ${(i.sinonimos ?? []).join(" ")}`).includes(termo),
-      ).slice(0, 30)
+    ? buscarIngredientes(INGREDIENTES, buscaIngredienteMinha).slice(0, 30)
     : comuns
         .map((id) => INGREDIENTE_POR_ID.get(id))
         .filter((i): i is NonNullable<typeof i> => Boolean(i));
@@ -1890,7 +1901,7 @@ function renderizar(): void {
   else if (aba === "mais") conteudo = telaMais();
   else conteudo = etapa === 1 ? etapaIngredientes() : etapa === 2 ? etapaAgora() : etapa === 3 ? etapaDieta() : etapaResultados();
   const comBarra = !receitaAberta && !importadaAberta && aba === "receitas";
-  app.innerHTML = `${cabecalho()}<main class="${comBarra ? "com-barra" : ""}">${conteudo}</main>${rodape()}`;
+  app.innerHTML = `<a class="pular-conteudo" href="#conteudo">Pular para o conteúdo</a>${cabecalho()}<main id="conteudo" tabindex="-1" class="${comBarra ? "com-barra" : ""}">${conteudo}</main>${rodape()}`;
   const tela = importadaAberta
     ? `importada-${importadaAberta.id}`
     : receitaAberta ? `receita-${receitaAberta.id}` : `${aba}-${etapa}`;

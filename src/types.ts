@@ -201,6 +201,26 @@ export interface PreparoUsado {
   satisfazId: string;
 }
 
+/**
+ * Item marcado, mas em quantidade menor do que a receita pede (ex.:
+ * marcou 1 ovo e a receita pede 4). Não satisfaz o item — a receita
+ * não entra em "agora" por ele —, mas o card avisa a quantidade curta
+ * em vez de dizer só "falta ovo", porque a pessoa tem ovo, só não o
+ * bastante: dá para reduzir a porção ou completar.
+ */
+export interface QuantidadeInsuficiente {
+  /** Item da receita que ficou curto (ex.: ovo). */
+  ingredienteId: string;
+  /** Item marcado que entrou curto (pode ser substituto/preparo). */
+  marcadoId: string;
+  /** Quantidade aproximada que a pessoa marcou. */
+  tem: number;
+  /** Quantidade que a receita pede, na mesma unidade. */
+  precisa: number;
+  unidade: string;
+  essencial: boolean;
+}
+
 /** Resultado do motor de combinação, com explicação para a interface. */
 export interface MatchResult {
   receita: Recipe;
@@ -220,5 +240,7 @@ export interface MatchResult {
   salvaItemQueVaiVencer: boolean;
   /** Itens "usar logo" aproveitados nesta receita, para o card nomear. */
   itensUsarLogo: string[];
+  /** Itens marcados em quantidade menor que a pedida, para o aviso. */
+  quantidadesInsuficientes: QuantidadeInsuficiente[];
   explicacao: string;
 }
