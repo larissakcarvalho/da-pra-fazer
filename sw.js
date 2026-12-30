@@ -19,7 +19,7 @@
  * continua visível offline. O og.png também fica fora: só serve para
  * compartilhamento, nunca aparece dentro do app.
  */
-const VERSAO = "dpf-v10";
+const VERSAO = "dpf-v11";
 const SHELL = [
   "./",
   "./index.html",

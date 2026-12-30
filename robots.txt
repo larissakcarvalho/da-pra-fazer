@@ -1,0 +1,6 @@
+# Dá pra Fazer — receitas rápidas com o que você já tem em casa.
+# Página pública única; pode indexar.
+User-agent: *
+Allow: /
+
+Sitemap: https://da-pra-fazer-two.vercel.app/sitemap.xml

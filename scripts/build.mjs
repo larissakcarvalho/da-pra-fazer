@@ -4,6 +4,9 @@ await mkdir("dist/assets", { recursive: true });
 await cp("index.html", "dist/index.html");
 await cp("src/styles.css", "dist/styles.css");
 await cp("manifest.webmanifest", "dist/manifest.webmanifest");
+// SEO básico: robots e sitemap vão para a raiz do site publicado.
+await cp("robots.txt", "dist/robots.txt");
+await cp("sitemap.xml", "dist/sitemap.xml");
 await cp("sw.js", "dist/sw.js");
 for (const arquivo of [
   "logo.svg",

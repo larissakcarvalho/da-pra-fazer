@@ -11,7 +11,7 @@ export const INGREDIENTES: Ingredient[] = [
   {"id": "frango", "nome": "Frango", "categoria": "geladeira-e-freezer", "flags": {"animal": true, "carne": true}, "sinonimos": ["frango cru", "frango em pedaços"], "unidade": "g", "quantidadeExemplo": 400},
   {"id": "carne-moida", "nome": "Carne moída", "categoria": "geladeira-e-freezer", "flags": {"animal": true, "carne": true}, "sinonimos": ["carne moída de boi", "moída"], "unidade": "g", "quantidadeExemplo": 250},
   {"id": "carne", "nome": "Carne (qualquer corte)", "categoria": "geladeira-e-freezer", "flags": {"animal": true, "carne": true}, "sinonimos": ["bife"], "unidade": "g", "quantidadeExemplo": 250},
-  {"id": "carne-de-sol", "nome": "Carne de sol / charque", "categoria": "geladeira-e-freezer", "flags": {"animal": true, "carne": true}, "sinonimos": ["charque"], "unidade": "g", "quantidadeExemplo": 250},
+  {"id": "carne-de-sol", "nome": "Carne de sol / charque", "categoria": "geladeira-e-freezer", "flags": {"animal": true, "carne": true}, "sinonimos": ["charque", "carne seca", "jabá"], "unidade": "g", "quantidadeExemplo": 250},
   {"id": "linguica", "nome": "Linguiça / calabresa", "categoria": "geladeira-e-freezer", "flags": {"animal": true, "carne": true}, "sinonimos": ["calabresa"], "unidade": "g", "quantidadeExemplo": 150},
   {"id": "presunto", "nome": "Presunto", "categoria": "geladeira-e-freezer", "flags": {"animal": true, "carne": true}, "sinonimos": ["presunto fatiado"], "unidade": "g", "quantidadeExemplo": 100},
   {"id": "bacon", "nome": "Bacon", "categoria": "geladeira-e-freezer", "flags": {"animal": true, "carne": true}, "sinonimos": ["toucinho defumado"], "unidade": "g", "quantidadeExemplo": 100},
@@ -25,7 +25,7 @@ export const INGREDIENTES: Ingredient[] = [
   {"id": "pacu", "nome": "Pacu", "categoria": "geladeira-e-freezer", "flags": {"animal": true, "peixe": true}, "sinonimos": ["pacu assado"], "unidade": "g", "quantidadeExemplo": 400},
   {"id": "ovo", "nome": "Ovo", "categoria": "geladeira-e-freezer", "flags": {"animal": true, "ovo": true}, "sinonimos": ["ovos"], "unidade": "unidades", "quantidadeExemplo": 4},
   {"id": "leite", "nome": "Leite", "categoria": "geladeira-e-freezer", "flags": {"animal": true, "leite": true, "lactose": true}, "sinonimos": ["leite integral", "leite de caixinha"], "unidade": "xícaras", "quantidadeExemplo": 1.5},
-  {"id": "queijo-mussarela", "nome": "Queijo mussarela", "categoria": "geladeira-e-freezer", "flags": {"animal": true, "leite": true, "lactose": true}, "sinonimos": ["mussarela"], "unidade": "g", "quantidadeExemplo": 120},
+  {"id": "queijo-mussarela", "nome": "Queijo mussarela", "categoria": "geladeira-e-freezer", "flags": {"animal": true, "leite": true, "lactose": true}, "sinonimos": ["mussarela", "muçarela", "queijo muçarela"], "unidade": "g", "quantidadeExemplo": 120},
   {"id": "queijo-coalho", "nome": "Queijo coalho", "categoria": "geladeira-e-freezer", "flags": {"animal": true, "leite": true, "lactose": true}, "sinonimos": ["coalho"], "unidade": "g", "quantidadeExemplo": 120},
   {"id": "queijo-parmesao", "nome": "Queijo parmesão", "categoria": "geladeira-e-freezer", "flags": {"animal": true, "leite": true, "lactose": true}, "sinonimos": ["parmesão"], "unidade": "g", "quantidadeExemplo": 50},
   {"id": "requeijao", "nome": "Requeijão", "categoria": "geladeira-e-freezer", "flags": {"animal": true, "leite": true, "lactose": true}, "sinonimos": ["requeijão cremoso"], "unidade": "colheres de sopa", "quantidadeExemplo": 4},
@@ -75,18 +75,18 @@ export const INGREDIENTES: Ingredient[] = [
   {"id": "salsicha", "nome": "Salsicha", "categoria": "geladeira-e-freezer", "flags": {"animal": true, "carne": true}, "sinonimos": ["salsicha de cachorro-quente", "vina"], "unidade": "g", "quantidadeExemplo": 200},
   {"id": "tofu", "nome": "Tofu", "categoria": "geladeira-e-freezer", "flags": {}, "sinonimos": ["queijo de soja"], "unidade": "g", "quantidadeExemplo": 200},
   {"id": "leite-sem-lactose", "nome": "Leite sem lactose", "categoria": "geladeira-e-freezer", "flags": {"animal": true, "leite": true}, "sinonimos": ["leite zero lactose"], "unidade": "xícaras", "quantidadeExemplo": 1.5},
-  {"id": "tomate", "nome": "Tomate", "categoria": "hortifruti", "flags": {}, "sinonimos": ["tomates"], "unidade": "unidades", "quantidadeExemplo": 2},
-  {"id": "cebola", "nome": "Cebola", "categoria": "hortifruti", "flags": {}, "sinonimos": ["cebola branca", "cebola comum"], "unidade": "unidade", "quantidadeExemplo": 1},
+  {"id": "tomate", "nome": "Tomate", "categoria": "hortifruti", "flags": {}, "sinonimos": ["tomates", "tomate cereja"], "unidade": "unidades", "quantidadeExemplo": 2},
+  {"id": "cebola", "nome": "Cebola", "categoria": "hortifruti", "flags": {}, "sinonimos": ["cebola branca", "cebola comum", "cebola roxa"], "unidade": "unidade", "quantidadeExemplo": 1},
   {"id": "alho", "nome": "Alho", "categoria": "hortifruti", "flags": {}, "sinonimos": ["dentes de alho", "cabeça de alho"], "unidade": "dentes", "quantidadeExemplo": 3},
   {"id": "batata", "nome": "Batata", "categoria": "hortifruti", "flags": {}, "sinonimos": ["batata inglesa", "batatas"], "unidade": "unidades", "quantidadeExemplo": 3},
   {"id": "batata-doce", "nome": "Batata-doce", "categoria": "hortifruti", "flags": {}, "sinonimos": ["batata doce roxa"], "unidade": "unidades", "quantidadeExemplo": 2},
   {"id": "cenoura", "nome": "Cenoura", "categoria": "hortifruti", "flags": {}, "sinonimos": ["cenouras"], "unidade": "unidades", "quantidadeExemplo": 2},
-  {"id": "abobora", "nome": "Abóbora", "categoria": "hortifruti", "flags": {}, "sinonimos": ["jerimum"], "unidade": "xícaras em cubos", "quantidadeExemplo": 2},
+  {"id": "abobora", "nome": "Abóbora", "categoria": "hortifruti", "flags": {}, "sinonimos": ["jerimum", "abóbora cabotiá", "abóbora japonesa"], "unidade": "xícaras em cubos", "quantidadeExemplo": 2},
   {"id": "mandioca", "nome": "Mandioca / macaxeira", "categoria": "hortifruti", "flags": {}, "sinonimos": ["macaxeira", "aipim"], "unidade": "g", "quantidadeExemplo": 400},
   {"id": "quiabo", "nome": "Quiabo", "categoria": "hortifruti", "flags": {}, "sinonimos": ["quiabos"], "unidade": "g", "quantidadeExemplo": 200},
-  {"id": "pimentao", "nome": "Pimentão", "categoria": "hortifruti", "flags": {}, "sinonimos": ["pimentão verde", "pimentão vermelho"], "unidade": "unidade", "quantidadeExemplo": 1},
-  {"id": "cheiro-verde", "nome": "Cheiro-verde", "categoria": "hortifruti", "flags": {}, "sinonimos": ["coentro", "salsinha"], "unidade": "maço", "quantidadeExemplo": 1},
-  {"id": "limao", "nome": "Limão", "categoria": "hortifruti", "flags": {}, "sinonimos": ["limão tahiti", "limão galego"], "unidade": "unidades", "quantidadeExemplo": 2},
+  {"id": "pimentao", "nome": "Pimentão", "categoria": "hortifruti", "flags": {}, "sinonimos": ["pimentão verde", "pimentão vermelho", "pimentão amarelo"], "unidade": "unidade", "quantidadeExemplo": 1},
+  {"id": "cheiro-verde", "nome": "Cheiro-verde", "categoria": "hortifruti", "flags": {}, "sinonimos": ["coentro", "salsinha", "cheiro verde"], "unidade": "maço", "quantidadeExemplo": 1},
+  {"id": "limao", "nome": "Limão", "categoria": "hortifruti", "flags": {}, "sinonimos": ["limão tahiti", "limão galego", "limão siciliano"], "unidade": "unidades", "quantidadeExemplo": 2},
   {"id": "banana", "nome": "Banana", "categoria": "hortifruti", "flags": {}, "sinonimos": ["bananas", "banana prata", "banana nanica"], "unidade": "unidades", "quantidadeExemplo": 2},
   {"id": "maca", "nome": "Maçã", "categoria": "hortifruti", "flags": {}, "sinonimos": ["maçã gala", "maçã fuji"], "unidade": "unidade", "quantidadeExemplo": 1},
   {"id": "abacate", "nome": "Abacate", "categoria": "hortifruti", "flags": {}, "sinonimos": ["avocado"], "unidade": "unidade", "quantidadeExemplo": 1},
@@ -127,7 +127,7 @@ export const INGREDIENTES: Ingredient[] = [
   {"id": "maxixe", "nome": "Maxixe", "categoria": "hortifruti", "flags": {}, "sinonimos": ["maxixes"], "unidade": "g", "quantidadeExemplo": 200},
   {"id": "arroz", "nome": "Arroz", "categoria": "despensa", "flags": {}, "sinonimos": ["arroz branco", "arroz agulhinha"], "unidade": "xícara", "quantidadeExemplo": 1},
   {"id": "arroz-cozido", "nome": "Arroz cozido (sobra)", "categoria": "despensa", "flags": {}, "sinonimos": ["sobra de arroz"], "unidade": "xícaras", "quantidadeExemplo": 2.5},
-  {"id": "macarrao", "nome": "Macarrão", "categoria": "despensa", "flags": {"gluten": true}, "sinonimos": ["espaguete", "penne", "massa"], "unidade": "g", "quantidadeExemplo": 200},
+  {"id": "macarrao", "nome": "Macarrão", "categoria": "despensa", "flags": {"gluten": true}, "sinonimos": ["espaguete", "penne", "massa", "parafuso", "fusilli", "talharim"], "unidade": "g", "quantidadeExemplo": 200},
   {"id": "cuscuz", "nome": "Cuscuz (flocão de milho)", "categoria": "despensa", "flags": {}, "sinonimos": ["flocão"], "unidade": "xícara", "quantidadeExemplo": 1},
   {"id": "farinha-trigo", "nome": "Farinha de trigo", "categoria": "despensa", "flags": {"gluten": true}, "sinonimos": ["farinha de trigo sem fermento"], "unidade": "xícara", "quantidadeExemplo": 1},
   {"id": "farinha-mandioca", "nome": "Farinha de mandioca", "categoria": "despensa", "flags": {}, "sinonimos": ["farinha de mandioca crua", "farinha d'água"], "unidade": "xícara", "quantidadeExemplo": 0.5},
@@ -137,7 +137,7 @@ export const INGREDIENTES: Ingredient[] = [
   {"id": "lentilha", "nome": "Lentilha", "categoria": "despensa", "flags": {}, "sinonimos": ["lentilha seca"], "unidade": "xícara", "quantidadeExemplo": 0.75},
   {"id": "grao-de-bico", "nome": "Grão-de-bico", "categoria": "despensa", "flags": {}, "sinonimos": ["grão de bico cozido"], "unidade": "xícaras cozido", "quantidadeExemplo": 1.5},
   {"id": "aveia", "nome": "Aveia", "categoria": "despensa", "flags": {"gluten": true}, "sinonimos": ["aveia em flocos", "flocos de aveia"], "unidade": "colheres de sopa", "quantidadeExemplo": 6},
-  {"id": "pao", "nome": "Pão", "categoria": "despensa", "flags": {"gluten": true}, "sinonimos": ["pão francês", "pão de forma", "pãozinho"], "unidade": "fatias", "quantidadeExemplo": 4},
+  {"id": "pao", "nome": "Pão", "categoria": "despensa", "flags": {"gluten": true}, "sinonimos": ["pão francês", "pão de forma", "pãozinho", "pão de sal", "cacetinho"], "unidade": "fatias", "quantidadeExemplo": 4},
   {"id": "acucar", "nome": "Açúcar", "categoria": "despensa", "flags": {"acucarAdicionado": true}, "sinonimos": ["açúcar cristal", "açúcar refinado"], "unidade": "colheres de sopa", "quantidadeExemplo": 4},
   {"id": "mel", "nome": "Mel", "categoria": "despensa", "flags": {"animal": true, "acucarAdicionado": true}, "sinonimos": ["mel de abelha"], "unidade": "colheres de sopa", "quantidadeExemplo": 2},
   {"id": "cafe", "nome": "Café", "categoria": "despensa", "flags": {}, "sinonimos": ["café em pó", "pó de café"], "unidade": "colheres de sopa", "quantidadeExemplo": 4},
@@ -210,7 +210,18 @@ export const INGREDIENTES: Ingredient[] = [
 /** Busca rápida por identificador, usada pelo motor e pela interface. */
 export const INGREDIENTE_POR_ID = new Map(INGREDIENTES.map((i) => [i.id, i]));
 
-/** Remove acentos e caixa para busca e reconhecimento de voz. */
+/**
+ * Remove acentos e caixa para busca e reconhecimento de voz.
+ * Hífen e barra viram espaço: quem digita ou fala "cheiro verde",
+ * "couve flor" ou "batata doce" acha o item grafado com hífen, e
+ * quem digita com hífen também acha (os dois lados normalizam igual).
+ */
 export function normalizarTexto(texto: string): string {
-  return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  return texto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[-/]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }

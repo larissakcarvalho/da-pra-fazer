@@ -20,6 +20,11 @@
  * 7. "Usar logo" é declaração da pessoa, sem validade inventada: cada
  *    item marcado assim e aproveitado sobe a receita no ranking, e o
  *    card nomeia quais itens ela aproveita.
+ * 8. Quantidade aproximada menor que a pedida não satisfaz o item
+ *    (marcou 1 ovo, a receita pede 4: fora do "agora"), mas também
+ *    não vira "falta ovo" em silêncio: o resultado registra a
+ *    quantidade curta e a explicação avisa quanto tem e quanto pede,
+ *    para a pessoa reduzir a porção ou completar.
  */
 import { INGREDIENTES, INGREDIENTE_POR_ID, normalizarTexto } from "../data/ingredients.js";
 import type {
@@ -27,6 +32,7 @@ import type {
   MatchResult,
   Preparo,
   PreparoUsado,
+  QuantidadeInsuficiente,
   Recipe,
   Restriction,
   SearchFilters,
@@ -303,6 +309,7 @@ export function combinarReceitas(
     const preparosUsados: PreparoUsado[] = [];
     const substituicoesUsadas: SubstituicaoUsada[] = [];
     const itensUsarLogo: string[] = [];
+    const quantidadesInsuficientes: QuantidadeInsuficiente[] = [];
     // Um item marcado satisfaz um item da receita, nunca dois: o
     // patinho moído é um pedaço só de carne, então não pode contar
     // como "carne moída" e como "carne" na mesma receita duplicando
@@ -344,6 +351,29 @@ export function combinarReceitas(
           && (candidata.quantidadeAproximada === undefined
             || candidata.quantidadeAproximada >= item.quantidade),
       );
+      if (!selecao) {
+        // Nenhuma candidata satisfez. Se alguma estava marcada mas em
+        // quantidade curta, registra para o aviso: é diferente de não
+        // ter o item, e o card precisa dizer isso com os números.
+        const curta = candidatas.find(
+          (candidata): candidata is SelectedIngredient =>
+            candidata !== undefined
+            && !excluidos.has(candidata.ingredienteId)
+            && !selecoesUsadas.has(candidata.ingredienteId)
+            && candidata.quantidadeAproximada !== undefined
+            && candidata.quantidadeAproximada < item.quantidade,
+        );
+        if (curta) {
+          quantidadesInsuficientes.push({
+            ingredienteId: item.ingredienteId,
+            marcadoId: curta.ingredienteId,
+            tem: curta.quantidadeAproximada!,
+            precisa: item.quantidade,
+            unidade: item.unidade,
+            essencial: item.essencial,
+          });
+        }
+      }
       if (selecao) {
         selecoesUsadas.add(selecao.ingredienteId);
         aproveitados.push(selecao.ingredienteId);
@@ -388,8 +418,10 @@ export function combinarReceitas(
       && !selecaoPorPreparo(selecionados, receita.principalId);
     // Sem nenhum item marcado aproveitado, a receita não ajuda quem
     // está com a geladeira quase vazia; ela fica fora dos resultados.
-    // Básico assumido sozinho não traz receita nenhuma.
-    if (aproveitados.length === 0) continue;
+    // Básico assumido sozinho não traz receita nenhuma. Exceção: item
+    // marcado em quantidade curta (1 ovo para receita de 4) mantém a
+    // receita visível com o aviso, em vez de sumir sem explicação.
+    if (aproveitados.length === 0 && quantidadesInsuficientes.length === 0) continue;
 
     // Faltantes que não são básico de cozinha: são os que pesam no
     // limiar das camadas. Alho/cebola/óleo/sal faltando não pode
@@ -454,16 +486,33 @@ export function combinarReceitas(
           `Trocando ${nome(troca.deId).toLowerCase()} por ${nome(troca.paraId).toLowerCase()}${troca.nota ? ` — ${troca.nota}` : ""}.`,
         ).join(" ")}`
       : "";
+    // Quantidade curta nomeada com números: "você marcou 1 unidades de
+    // ovo e a receita pede 4 unidades". Sem isso, o card dizia só
+    // "falta ovo" para quem tinha ovo em casa, só não o bastante.
+    const formatarQtd = (valor: number) =>
+      String(Math.round(valor * 100) / 100).replace(".", ",");
+    const curtas = quantidadesInsuficientes.length
+      ? ` Quantidade curta: ${quantidadesInsuficientes.map((curta) =>
+          `você marcou ${formatarQtd(curta.tem)} ${curta.unidade} de ${nome(curta.marcadoId).toLowerCase()} e a receita pede ${formatarQtd(curta.precisa)} ${curta.unidade}`,
+        ).join("; ")} — dá pra reduzir a porção ou completar.`
+      : "";
     const usarLogo = itensUsarLogo.length
       ? ` Usa logo: ${itensUsarLogo.map((id) => nome(id).toLowerCase()).join(", ")} — priorizada porque você marcou pra usar logo.`
       : "";
+    // Faltante que é só quantidade curta não entra no "falta só": a
+    // pessoa tem o item, e o aviso de quantidade curta (abaixo) é
+    // quem explica. Os demais faltantes continuam nomeados aqui.
+    const idsCurtos = new Set(quantidadesInsuficientes.map((c) => c.ingredienteId));
+    const faltantesReais = faltantesEssenciais.filter((id) => !idsCurtos.has(id));
     const explicacao =
       (camada === "agora"
         ? `Usa ${aproveitados.length} ${aproveitados.length === 1 ? "item marcado" : "itens marcados"} e não falta nada essencial.`
         : camada === "quase-la"
-          ? `Falta só: ${faltantesEssenciais.map(nome).join(", ")}.`
-          : `Falta o principal: ${nome(receita.principalId)}${faltantesEssenciais.length > 1 ? ` (e ${faltantesEssenciais.filter((id) => id !== receita.principalId).map(nome).join(", ")})` : ""}.`)
-      + assumidos + preparos + trocas + usarLogo;
+          ? (faltantesReais.length
+              ? `Falta só: ${faltantesReais.map(nome).join(", ")}.`
+              : "Você tem os itens, mas algum está em quantidade menor que a pedida.")
+          : `Falta o principal: ${nome(receita.principalId)}${faltantesReais.filter((id) => id !== receita.principalId).length ? ` (e ${faltantesReais.filter((id) => id !== receita.principalId).map(nome).join(", ")})` : ""}.`)
+      + assumidos + preparos + trocas + curtas + usarLogo;
 
     resultados.push({
       receita,
@@ -478,6 +527,7 @@ export function combinarReceitas(
       principalFaltando,
       salvaItemQueVaiVencer: itensUsarLogo.length > 0,
       itensUsarLogo,
+      quantidadesInsuficientes,
       explicacao,
     });
   }

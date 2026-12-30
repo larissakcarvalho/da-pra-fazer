@@ -31,9 +31,51 @@ export function rotuloPanelas(receita: Recipe): string {
   return receita.panelas <= 1 ? "Uma panela" : `${receita.panelas} panelas`;
 }
 
-/** Normaliza texto para comparar sem acento nem caixa (voz e listas). */
+/**
+ * Normaliza texto para comparar sem acento nem caixa (voz e listas).
+ * Hífen e barra viram espaço, igual ao catálogo: "cheiro verde"
+ * falado ou digitado casa com o item "Cheiro-verde".
+ */
 export function normalizarSimples(texto: string): string {
-  return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  return texto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[-/]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Busca de ingrediente do jeito que a pessoa digita em pt-BR:
+ * - sem acento nem caixa, e hífen não importa ("cheiro verde" acha
+ *   "Cheiro-verde", "batata doce" acha "Batata-doce");
+ * - cada palavra digitada precisa aparecer no nome ou num sinônimo,
+ *   em qualquer ordem ("mussarela queijo" acha "Queijo mussarela");
+ * - plural simples não atrapalha ("frangos", "pimentões" e "limões"
+ *   acham frango, pimentão e limão).
+ * Termo vazio devolve o catálogo inteiro (a tela decide o que mostra).
+ */
+export function buscarIngredientes<T extends ItemReconhecivel>(
+  catalogo: readonly T[],
+  termoBruto: string,
+): T[] {
+  const palavras = normalizarSimples(termoBruto).split(" ").filter(Boolean);
+  if (!palavras.length) return [...catalogo];
+  // Variantes de uma palavra digitada: ela mesma e o singular simples
+  // ("pimentões" -> "pimentão", "frangos" -> "frango", "ovos" -> "ovo").
+  const variantes = (palavra: string): string[] => {
+    const lista = [palavra];
+    if (palavra.endsWith("oes") && palavra.length > 4) lista.push(`${palavra.slice(0, -3)}ao`);
+    else if (palavra.endsWith("s") && palavra.length > 3) lista.push(palavra.slice(0, -1));
+    return lista;
+  };
+  return catalogo.filter((item) => {
+    const texto = normalizarSimples(`${item.nome} ${(item.sinonimos ?? []).join(" ")}`);
+    return palavras.every((palavra) =>
+      variantes(palavra).some((variante) => texto.includes(variante)),
+    );
+  });
 }
 
 /** Formata número em pt-BR sem zeros à toa (1,5 em vez de 1.500). */
@@ -339,10 +381,25 @@ export interface ItemReconhecivel {
 export function itensDaFala(frase: string, catalogo: ItemReconhecivel[]): string[] {
   const texto = ` ${normalizarSimples(frase)} `;
   const achados: { id: string; inicio: number; fim: number }[] = [];
+  // Plural simples da última palavra: quem fala "frangos, cebolas e
+  // pimentões" quer os mesmos itens de "frango, cebola e pimentão".
+  const pluralizar = (termo: string): string => {
+    const palavras = termo.split(" ");
+    const ultima = palavras[palavras.length - 1] ?? "";
+    let plural: string;
+    if (ultima.endsWith("ao")) plural = `${ultima.slice(0, -2)}oes`;
+    else if (ultima.endsWith("m")) plural = `${ultima.slice(0, -1)}ns`;
+    else if (/[aeiou]$/.test(ultima)) plural = `${ultima}s`;
+    else if (ultima.endsWith("s")) plural = ultima;
+    else plural = `${ultima}es`;
+    palavras[palavras.length - 1] = plural;
+    return palavras.join(" ");
+  };
   for (const item of catalogo) {
-    for (const termo of [item.nome, ...(item.sinonimos ?? [])]) {
-      const alvo = normalizarSimples(termo).replace(/\s*\(.*\)\s*/g, "").trim();
-      if (alvo.length < 3) continue;
+    const termos = [item.nome, ...(item.sinonimos ?? [])]
+      .map((termo) => normalizarSimples(termo).replace(/\s*\(.*\)\s*/g, "").trim())
+      .filter((termo) => termo.length >= 3);
+    for (const alvo of [...termos, ...termos.map(pluralizar)]) {
       // Palavra inteira: "ovo" não casa dentro de "novo".
       const padrao = new RegExp(`(?<![a-z0-9])${alvo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`);
       const achado = padrao.exec(texto);
