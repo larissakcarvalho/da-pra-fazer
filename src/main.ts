@@ -12,6 +12,7 @@ import {
   respeitaDieta, respeitaRestricoes, substituicaoDirigida,
 } from "./lib/matching.js";
 import { registrarEvento } from "./lib/eventos.js";
+import { diaLocal, registrarVisita } from "./lib/retencao.js";
 import { ingredientesDoLink } from "./lib/pares.js";
 import { imagemReceita } from "./lib/recipe-image.js";
 import { reconhecerFotoGeladeira } from "./lib/geladeira-cliente.js";
@@ -863,7 +864,9 @@ function cartaoReceita(resultado: ReturnType<typeof combinarReceitas>[number]): 
         aria-label="Meu ${esc(nomeIngrediente(oportunidade.ingredienteId).toLowerCase())} está ${PREPAROS[oportunidade.preparo].rotulo}: declarar o preparo e recalcular">Tenho ${PREPAROS[oportunidade.preparo].rotulo}</button></span>`
         : `<span class="faltante-item">${esc(nomeIngrediente(id))}
       <button class="tenho-botao" data-acao="tenho-isso" data-valor="${id}"
-        aria-label="Tenho ${esc(nomeIngrediente(id))}: marcar e recalcular">Tenho</button></span>`;
+        aria-label="Tenho ${esc(nomeIngrediente(id))}: marcar e recalcular">Tenho</button>
+      <button class="tenho-botao" data-acao="comprar" data-valor="${esc(nomeIngrediente(id))}" data-camada="${resultado.camada}"
+        aria-label="Pôr ${esc(nomeIngrediente(id))} na lista pra comprar depois">Lista pra amanhã</button></span>`;
     }).join("")}
   </div>` : ""}
   ${minha
@@ -871,7 +874,7 @@ function cartaoReceita(resultado: ReturnType<typeof combinarReceitas>[number]): 
     : `<p class="receita-nutri"><span><strong>${r.caloriasEstimadas}</strong> kcal</span>
   <span><strong>${r.proteinaEstimadaGramas} g</strong> de proteína</span><small>estimativa por porção</small></p>`}
   <div class="receita-acoes">
-    <button class="botao laranja receita-abrir" data-acao="receita" data-valor="${r.id}">Ver receita <span aria-hidden="true">→</span></button>
+    <button class="botao laranja receita-abrir" data-acao="receita" data-valor="${r.id}" data-camada="${resultado.camada}">Ver receita <span aria-hidden="true">→</span></button>
     ${minha ? "" : `<button class="botao claro receita-compartilhar" data-acao="compartilhar-card" data-valor="${r.id}"
       aria-label="Compartilhar card: hoje dá pra fazer ${esc(r.titulo)}">↗ Card</button>`}
   </div></article>`;
@@ -1862,7 +1865,7 @@ function telaMais(): string {
   buscar a página que você colou, e a foto dessa receita carrega do site de origem quando
   você abre a coleção. Para saber se o app está ajudando, medimos apenas contagens de uso —
   visitas, quantos ingredientes foram marcados (nunca quais), chegada aos resultados,
-  abertura de receita, favoritar, pôr na lista e feedback — sem nome, e-mail ou texto livre.
+  abertura de receita, favoritar, pôr na lista, feedback, se você voltou outro dia (só a faixa de dias, guardada neste aparelho, sem data enviada) e, no “quase lá”, se abriu a receita ou pôs o faltante na lista — sem nome, e-mail, texto livre nem quais ingredientes.
   A fonte do app é servida pelo próprio site: abrir o Dá pra Fazer não carrega recurso do
   Google nem de terceiros antes de você pedir um recurso que precise disso.</p>
   <h4>💬 Contato</h4>
@@ -2312,7 +2315,13 @@ app.addEventListener("click", (evento) => {
     filtros.restricoes = filtros.restricoes.includes(restricao) ? filtros.restricoes.filter((r) => r !== restricao) : [...filtros.restricoes, restricao];
   }
   if (acao === "fitness") filtros.fitness = filtros.fitness === valor ? undefined : valor as FitnessGoal;
-  if (acao === "receita") abrirReceita(receitaPorId(valor));
+  if (acao === "receita") {
+    const camada = alvo.dataset.camada;
+    if (camada === "quase-la" || camada === "vale-comprar") {
+      registrarEvento("quase_la_escolha", { escolha: "cozinhar", camada });
+    }
+    abrirReceita(receitaPorId(valor));
+  }
   if (acao === "fechar-receita") fecharReceita();
   if (acao === "porcoes" && receitaAberta) {
     porcoesDetalhe = Math.max(1, Math.min(6, (porcoesDetalhe ?? receitaAberta.porcoes) + Number(valor)));
@@ -2355,7 +2364,12 @@ app.addEventListener("click", (evento) => {
     salvar("dpf-favoritas", [...favoritas]);
     if (adicionando) registrarEvento("favoritou");
   }
-  if (acao === "comprar" && !listaCompras.some((item) => item.texto === valor)) { listaCompras.push({ texto: valor, comprado: false }); salvar("dpf-lista", listaCompras); mensagem = `${valor} entrou na lista.`; registrarEvento("adicionou_lista", { origem: "receita" }); }
+  if (acao === "comprar" && !listaCompras.some((item) => item.texto === valor)) { listaCompras.push({ texto: valor, comprado: false }); salvar("dpf-lista", listaCompras); mensagem = `${valor} entrou na lista.`; registrarEvento("adicionou_lista", { origem: "receita" });
+    const camadaLista = alvo.dataset.camada;
+    if (camadaLista === "quase-la" || camadaLista === "vale-comprar") {
+      registrarEvento("quase_la_escolha", { escolha: "lista_amanha", camada: camadaLista });
+    }
+  }
   if (acao === "adicionar-lista") {
     const item = document.querySelector<HTMLInputElement>("#novo-item")?.value.trim() ?? "";
     if (item && !listaCompras.some((existente) => existente.texto === item)) { listaCompras.push({ texto: item, comprado: false }); salvar("dpf-lista", listaCompras); registrarEvento("adicionou_lista", { origem: "manual" }); }
@@ -2952,6 +2966,16 @@ if (itensDoLink.length) {
 }
 sincronizarComHash();
 window.addEventListener("hashchange", () => { sincronizarComHash(); renderizar(); });
+
+// Retenção "segunda noite": guarda só primeira/última data neste aparelho
+// e, se voltou outro dia, manda a faixa de distância — sem data, sem id.
+try {
+  const visita = registrarVisita(ler<unknown>("dpf-visitas", null), diaLocal());
+  salvar("dpf-visitas", visita.guardar, false);
+  if (visita.faixa !== "primeira_vez" && visita.faixa !== "mesmo_dia") {
+    registrarEvento("voltou_outro_dia", { faixa: visita.faixa });
+  }
+} catch { /* medição nunca quebra o app */ }
 
 renderizar();
 

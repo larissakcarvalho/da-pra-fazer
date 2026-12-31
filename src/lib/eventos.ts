@@ -31,7 +31,12 @@ export type EventoProduto =
   | "abriu_receita"
   | "favoritou"
   | "adicionou_lista"
-  | "feedback";
+  | "feedback"
+  // Retenção: voltou outro dia (só a faixa de distância, sem data nem id).
+  | "voltou_outro_dia"
+  // "Quase lá": abriu pra cozinhar mesmo faltando item ou pôs na lista
+  // pra amanhã (só a escolha e a camada, nunca o ingrediente).
+  | "quase_la_escolha";
 
 /**
  * Registra um evento de uso. Só aceita números, booleanos e rótulos curtos
