@@ -1,0 +1,4 @@
+# Fotos e fonte versionadas em base64 (o build restaura o arquivo
+# real): para o Git são binário, então o diff não despeja megabytes
+# de texto ilegível em toda troca de foto.
+assets/**/*.b64 binary

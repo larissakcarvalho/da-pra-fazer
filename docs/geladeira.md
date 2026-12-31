@@ -108,10 +108,13 @@ Texto curto sugerido junto ao botão de foto:
 > (passa pelo Google). A gente não guarda a foto. Você confere cada
 > item antes de marcar.
 
-## Como ligar na interface
+## Como está ligado na interface
 
-Ainda não está ligado em `src/main.ts` — é só importar e chamar. O
-fluxo pensado, espelhando a confirmação que já existe para voz:
+Já está ligado em `src/main.ts` e divulgado: o botão de foto abre a
+câmera/galeria, a foto é reduzida no aparelho, o reconhecimento roda
+em `api/reconhecer-geladeira.mjs` e cada item detectado passa pela
+confirmação item a item antes de marcar qualquer coisa. O desenho
+original do fluxo, espelhando a confirmação que já existe para voz:
 
 ```ts
 import { reconhecerFotoGeladeira } from "./lib/geladeira-cliente.js";

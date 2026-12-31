@@ -19,7 +19,7 @@
  * continua visível offline. O og.png também fica fora: só serve para
  * compartilhamento, nunca aparece dentro do app.
  */
-const VERSAO = "dpf-v13";
+const VERSAO = "dpf-v14";
 const SHELL = [
   "./",
   "./index.html",
@@ -90,6 +90,10 @@ self.addEventListener("fetch", (evento) => {
   const url = new URL(evento.request.url);
   if (evento.request.method !== "GET" || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/_vercel/")) return;
+  // API nunca entra no cache: resposta de /api/ pode trazer dado da
+  // pessoa (sincronização) e não pode ficar guardada no aparelho
+  // além do que o próprio app guarda de propósito.
+  if (url.pathname.startsWith("/api/")) return;
 
   const ehImagem = /\.(?:png|svg|webp|jpg|jpeg)$/.test(url.pathname);
   if (ehImagem) {
