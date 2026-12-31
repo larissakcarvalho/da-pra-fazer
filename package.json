@@ -3,7 +3,7 @@
   "description": "Receitas rápidas a partir dos ingredientes que você já tem em casa.",
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "typescript": "^5.7.2"
+    "typescript": "^7.1.2"
   },
   "engines": {
     "node": ">=20"
