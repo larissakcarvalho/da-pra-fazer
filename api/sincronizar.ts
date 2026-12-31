@@ -47,6 +47,17 @@ const MAX_POR_ENDERECO = 60;
 const MAX_POR_CODIGO = 60;
 
 /**
+ * Retenção: coleção sem nenhum acesso por este tanto de dias é
+ * apagada na próxima sincronização de qualquer pessoa (limpeza
+ * oportunista, sem cron). Depende da coluna `ultimo_acesso` na
+ * tabela (SQL em docs/sincronizacao.md): enquanto ela não existir,
+ * as chamadas de retenção falham em silêncio e nada muda — o app
+ * não quebra por uma migração ainda não rodada. Ajustável por
+ * SINCRONIZACAO_TTL_DIAS na Vercel.
+ */
+const TTL_PADRAO_DIAS = 365;
+
+/**
  * Contadores em memória do processo. Numa função serverless cada
  * instância tem os seus, então isto freia abuso simples e tentativa
  * de adivinhar código, sem prometer limite global exato. O código
@@ -187,7 +198,13 @@ function configuracao(): Configuracao | undefined {
 async function chamarBanco(
   config: Configuracao,
   caminho: string,
-  init: { method: string; headers?: Record<string, string>; body?: string },
+  init: {
+    method: string;
+    headers?: Record<string, string>;
+    body?: string;
+    /** Não registrar erro no log (chamadas opcionais de retenção). */
+    silencioso?: boolean;
+  },
 ): Promise<{ ok: boolean; corpo: unknown }> {
   try {
     const resposta = await fetch(`${config.url}/rest/v1/${caminho}`, {
@@ -207,7 +224,7 @@ async function chamarBanco(
       ...(init.body ? { body: init.body } : {}),
     });
     const corpo: unknown = await resposta.json().catch(() => null);
-    if (!resposta.ok) {
+    if (!resposta.ok && !init.silencioso) {
       // Só o status e o código de erro do PostgREST vão para o log do
       // servidor: nunca a chave, o código da pessoa nem o corpo.
       const codigoErro =
@@ -249,6 +266,39 @@ async function lerLinhas(
   );
 }
 
+/**
+ * Retenção oportunista: marca o acesso deste código e apaga o que
+ * passou do TTL sem acesso. As duas chamadas são silenciosas de
+ * propósito: sem a coluna `ultimo_acesso` (migração pendente) o
+ * PostgREST responde erro e a sincronização segue normalmente.
+ * Nunca apaga pelo carimbo da coleção (`atualizado_em`): coleção
+ * estável, sem edição há um ano, continua sendo dado de quem usa.
+ */
+async function aplicarRetencao(
+  config: Configuracao,
+  codigoHash: string,
+  agora: number,
+): Promise<void> {
+  const ttlDias = Number.parseInt(process.env.SINCRONIZACAO_TTL_DIAS ?? "", 10);
+  const dias = Number.isFinite(ttlDias) && ttlDias > 0 ? ttlDias : TTL_PADRAO_DIAS;
+  const corte = new Date(agora - dias * 24 * 60 * 60 * 1000).toISOString();
+  await chamarBanco(
+    config,
+    `sincronizacao_colecoes?ultimo_acesso=lt.${encodeURIComponent(corte)}`,
+    { method: "DELETE", headers: { prefer: "return=minimal" }, silencioso: true },
+  );
+  await chamarBanco(
+    config,
+    `sincronizacao_colecoes?codigo_hash=eq.${codigoHash}`,
+    {
+      method: "PATCH",
+      headers: { prefer: "return=minimal" },
+      body: JSON.stringify({ ultimo_acesso: new Date(agora).toISOString() }),
+      silencioso: true,
+    },
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Respostas                                                           */
 /* ------------------------------------------------------------------ */
@@ -275,8 +325,17 @@ export async function POST(requisicao: Request): Promise<Response> {
   if (!config) return responder(503, { erro: "sincronizacao-nao-configurada" });
 
   const agora = Date.now();
+  // IP de quem chamou: x-real-ip é preenchido pela plataforma; sem
+  // ele, vale o último item do x-forwarded-for (o que o proxy mais
+  // próximo acrescentou) — o primeiro item é o trecho forjável.
+  const partesEncaminhadas = (requisicao.headers.get("x-forwarded-for") ?? "")
+    .split(",")
+    .map((parte) => parte.trim())
+    .filter(Boolean);
   const endereco =
-    requisicao.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "desconhecido";
+    requisicao.headers.get("x-real-ip")?.trim() ||
+    partesEncaminhadas[partesEncaminhadas.length - 1] ||
+    "desconhecido";
   if (!dentroDoLimite(`endereco:${endereco}`, MAX_POR_ENDERECO, agora)) {
     return responder(429, { erro: "muitas-requisicoes" });
   }
@@ -303,6 +362,10 @@ export async function POST(requisicao: Request): Promise<Response> {
   if (!dentroDoLimite(`codigo:${codigoHash}`, MAX_POR_CODIGO, agora)) {
     return responder(429, { erro: "muitas-requisicoes" });
   }
+
+  // Retenção antes de qualquer ação: limpa o vencido e marca este
+  // acesso. Se a migração da coluna ainda não rodou, é um no-op.
+  await aplicarRetencao(config, codigoHash, agora);
 
   if (acao === "apagar") {
     // Apaga de verdade e responde igual existisse ou não o registro:

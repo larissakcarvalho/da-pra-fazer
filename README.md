@@ -124,13 +124,21 @@ src/
     minhas-receitas.ts  Receitas cadastradas pela pessoa
     sincronizacao.ts    Sincronização opcional por código secreto
     eventos.ts          Eventos mínimos de uso, sem dados pessoais
+    retencao.ts         Medição anônima de retorno (faixas, sem identificador)
+    pares.ts            Páginas por par de ingredientes (SEO)
+    geladeira.ts        Reconhecimento da foto da geladeira (confirmação item a item)
+    importar-link.ts    Importação de receita por link/texto (coleção pessoal)
   main.ts               Interface em etapas
   styles.css            Identidade visual verde, laranja e creme
+api/
+  reconhecer-geladeira.mjs  Foto -> itens (Gemini, só no servidor)
+  importar-receita.mjs      Link -> receita (anti-SSRF)
+  sincronizar.ts            Sincronização por código (Supabase, só no servidor)
 tests/
-  matching.test.ts      Testes do motor e dos filtros
+  *.test.ts             Suíte completa (motor, catálogo, APIs, PWA)
 scripts/
-  build.mjs             Cópia dos arquivos estáticos para dist/
-  serve.mjs             Servidor local de desenvolvimento
+  build.mjs             Cópia dos arquivos estáticos para dist/ + páginas de pares
+  serve.mjs             Servidor local de desenvolvimento (só dentro de dist/)
 assets/
   logo.svg, ingredientes.svg  Ilustrações originais do projeto
   og.png                      Imagem de compartilhamento 1200×630
@@ -151,7 +159,9 @@ no código; sem habilitar, o script não envia nada e o app funciona igual.
 
 O que é medido são apenas contagens de uso: visitas, quantidade de
 ingredientes marcados (nunca quais), chegada aos resultados, abertura de
-receita, favoritar, pôr item na lista e feedback (tipo e canal). Nenhum
+receita, favoritar, pôr item na lista, feedback (tipo e canal), retorno
+em outro dia (`voltou_outro_dia`, só a faixa de distância entre visitas)
+e a escolha no "quase lá" (`quase_la_escolha`). Nenhum
 nome, e-mail ou texto livre é enviado. A lista fechada de eventos fica em
 `src/lib/eventos.ts`, que descarta qualquer valor fora do formato seguro
 antes de sair do navegador. O aviso equivalente para quem usa está na aba
@@ -186,6 +196,8 @@ carregar do site de origem.
 projeto pertencem a Larissa Carvalho, licenciados assim:
 
 - **Código-fonte:** [licença MIT](LICENSE), em nome de Larissa Carvalho.
+  O `private: true` do `package.json` só impede publicação acidental no
+  npm; não muda a licença do código aqui no GitHub.
 - **Textos, receitas com redação própria e documentação originais:**
   [Creative Commons Atribuição 4.0 Internacional (CC BY 4.0)](LICENSE-CONTENT.md),
   com crédito a Larissa Carvalho.

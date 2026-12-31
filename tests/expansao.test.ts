@@ -9,7 +9,7 @@
  * própria por prato em assets/pratos/ no esquema .webp + .webp.b64.
  */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { RECEITAS } from "../src/data/recipes.js";
 import { DETALHES_RECEITAS } from "../src/data/detalhes-receitas.js";
@@ -192,14 +192,18 @@ test("toda receita da expansão tem foto própria leve, com .b64 idêntico", () 
   for (const id of FOTOS_PRATO_EXPANSAO) {
     const webp = new URL(`${id}.webp`, PASTA_PRATOS);
     const base64 = new URL(`${id}.webp.b64`, PASTA_PRATOS);
-    assert.ok(existsSync(webp), `falta assets/pratos/${id}.webp`);
     assert.ok(existsSync(base64), `falta assets/pratos/${id}.webp.b64`);
+    // O .b64 é a fonte versionada; o .webp solto só existe na
+    // máquina de quem gerou a foto (clone limpo e CI não o têm).
+    // Quando ele existe, tem que ser idêntico ao restaurado.
     const restaurado = Buffer.from(readFileSync(base64, "utf8").replace(/\s/g, ""), "base64");
-    assert.ok(restaurado.equals(readFileSync(webp)), `${id}: .b64 difere do .webp`);
+    if (existsSync(webp)) {
+      assert.ok(restaurado.equals(readFileSync(webp)), `${id}: .b64 difere do .webp`);
+    }
     // Mesmo teto das fotos da base: alvo ~60 KB por foto de 800px.
-    assert.ok(statSync(webp).size <= 90_000, `${id}.webp pesado: ${statSync(webp).size} bytes`);
+    assert.ok(restaurado.length <= 90_000, `${id}.webp pesado: ${restaurado.length} bytes`);
     // Assinatura WebP (RIFF....WEBP) para não aceitar arquivo trocado.
-    const cabecalho = readFileSync(webp).subarray(0, 12).toString("ascii");
+    const cabecalho = restaurado.subarray(0, 12).toString("ascii");
     assert.ok(cabecalho.startsWith("RIFF") && cabecalho.endsWith("WEBP"), `${id}: não é WebP`);
   }
 });

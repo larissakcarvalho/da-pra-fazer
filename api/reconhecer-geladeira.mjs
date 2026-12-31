@@ -26,6 +26,8 @@ export const MODELO_PADRAO = "gemini-3.5-flash-lite";
 /** Tamanho máximo da foto decodificada: 1,5 MiB. */
 export const TAMANHO_MAXIMO_FOTO_BYTES = Math.floor(1.5 * 1024 * 1024);
 
+/** Teto diário somando todos os IPs, por instância (freio de custo). */
+export const LIMITE_GLOBAL_DIARIO = 200;
 /** Reconhecimentos por dia e por IP. */
 export const LIMITE_DIARIO_POR_IP = 10;
 
@@ -426,8 +428,18 @@ function segundosAteMeiaNoite(agora = new Date()) {
  * não como garantia. Se um dia precisar de limite firme, o caminho é um
  * contador compartilhado (ex.: Vercel KV / Upstash) — ver docs/geladeira.md.
  */
-export function criarLimitadorDiario(limite = LIMITE_DIARIO_POR_IP) {
+export function criarLimitadorDiario(
+  limite = LIMITE_DIARIO_POR_IP,
+  limiteGlobal = LIMITE_GLOBAL_DIARIO,
+) {
   const contagemPorIp = new Map();
+  // Teto do dia inteiro nesta instância, somando todos os IPs: é o
+  // freio de custo quando muita gente (ou um ataque distribuído)
+  // chama ao mesmo tempo. Continua sendo por instância — teto
+  // global de verdade pede contador compartilhado (KV/Upstash) ou
+  // alerta de orçamento no provedor; isto aqui só impede a conta
+  // de disparar sem nenhum teto enquanto isso não existe.
+  let globalDoDia = { dia: "", usados: 0 };
   return {
     /**
      * Registra uma tentativa do IP e diz se ela pode seguir.
@@ -441,19 +453,30 @@ export function criarLimitadorDiario(limite = LIMITE_DIARIO_POR_IP) {
           if (registro.dia !== dia) contagemPorIp.delete(chave);
         }
       }
+      if (globalDoDia.dia !== dia) globalDoDia = { dia, usados: 0 };
+      if (globalDoDia.usados >= limiteGlobal) {
+        return { permitido: false, restantes: 0, limite, motivo: "global" };
+      }
       const registro = contagemPorIp.get(ip);
       const usados = registro?.dia === dia ? registro.usados : 0;
       if (usados >= limite) {
         return { permitido: false, restantes: 0, limite };
       }
       contagemPorIp.set(ip, { dia, usados: usados + 1 });
+      globalDoDia.usados += 1;
       return { permitido: true, restantes: limite - usados - 1, limite };
     },
   };
 }
 
 /** Limitador compartilhado pelas requisições desta instância. */
-const limitadorDaInstancia = criarLimitadorDiario();
+const limiteGlobalDaEnv = Number.parseInt(process.env.GELADEIRA_LIMITE_GLOBAL_DIA ?? "", 10);
+const limitadorDaInstancia = criarLimitadorDiario(
+  LIMITE_DIARIO_POR_IP,
+  Number.isFinite(limiteGlobalDaEnv) && limiteGlobalDaEnv > 0
+    ? limiteGlobalDaEnv
+    : LIMITE_GLOBAL_DIARIO,
+);
 
 function respostaErro(status, erro, mensagem, cabecalhos = {}) {
   return {

@@ -47,6 +47,8 @@ export const TEMPO_MAXIMO_BUSCA_MS = 10_000;
 /** Redirecionamentos seguidos, cada um reconferido do zero. */
 export const MAX_REDIRECIONAMENTOS = 3;
 
+/** Teto diário somando todos os IPs, por instância (freio de custo). */
+export const LIMITE_GLOBAL_DIARIO = 500;
 /** Importações por dia e por IP (freio de abuso, não garantia). */
 export const LIMITE_DIARIO_POR_IP = 30;
 
@@ -198,8 +200,18 @@ function segundosAteMeiaNoite(agora = new Date()) {
  * diferentes e quem divide o mesmo IP divide o limite. É freio de abuso
  * casual, não garantia.
  */
-export function criarLimitadorDiario(limite = LIMITE_DIARIO_POR_IP) {
+export function criarLimitadorDiario(
+  limite = LIMITE_DIARIO_POR_IP,
+  limiteGlobal = LIMITE_GLOBAL_DIARIO,
+) {
   const contagemPorIp = new Map();
+  // Teto do dia inteiro nesta instância, somando todos os IPs: é o
+  // freio de custo quando muita gente (ou um ataque distribuído)
+  // chama ao mesmo tempo. Continua sendo por instância — teto
+  // global de verdade pede contador compartilhado (KV/Upstash) ou
+  // alerta de orçamento no provedor; isto aqui só impede a conta
+  // de disparar sem nenhum teto enquanto isso não existe.
+  let globalDoDia = { dia: "", usados: 0 };
   return {
     registrar(ip, agora = new Date()) {
       const dia = diaAtual(agora);
@@ -208,16 +220,27 @@ export function criarLimitadorDiario(limite = LIMITE_DIARIO_POR_IP) {
           if (registro.dia !== dia) contagemPorIp.delete(chave);
         }
       }
+      if (globalDoDia.dia !== dia) globalDoDia = { dia, usados: 0 };
+      if (globalDoDia.usados >= limiteGlobal) {
+        return { permitido: false, restantes: 0, limite, motivo: "global" };
+      }
       const registro = contagemPorIp.get(ip);
       const usados = registro?.dia === dia ? registro.usados : 0;
       if (usados >= limite) return { permitido: false, restantes: 0, limite };
       contagemPorIp.set(ip, { dia, usados: usados + 1 });
+      globalDoDia.usados += 1;
       return { permitido: true, restantes: limite - usados - 1, limite };
     },
   };
 }
 
-const limitadorDaInstancia = criarLimitadorDiario();
+const limiteGlobalDaEnv = Number.parseInt(process.env.IMPORTACAO_LIMITE_GLOBAL_DIA ?? "", 10);
+const limitadorDaInstancia = criarLimitadorDiario(
+  LIMITE_DIARIO_POR_IP,
+  Number.isFinite(limiteGlobalDaEnv) && limiteGlobalDaEnv > 0
+    ? limiteGlobalDaEnv
+    : LIMITE_GLOBAL_DIARIO,
+);
 
 /* ------------------------------------------------------------------ */
 /* Busca de verdade, com o IP conferido fixado na conexão             */

@@ -9,7 +9,7 @@
  * cobertura fechar, a lista de faltantes fica vazia.
  */
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { RECEITAS } from "../src/data/recipes.js";
 import { FOTOS_PRATO, imagemReceita } from "../src/lib/recipe-image.js";
@@ -22,13 +22,16 @@ test("toda foto própria declarada existe, é leve e aponta para a receita certa
     assert.ok(idsReceitas.has(id), `FOTOS_PRATO tem id sem receita: ${id}`);
     const webp = new URL(`${id}.webp`, PASTA_PRATOS);
     const base64 = new URL(`${id}.webp.b64`, PASTA_PRATOS);
-    assert.ok(existsSync(webp), `falta assets/pratos/${id}.webp`);
     assert.ok(existsSync(base64), `falta assets/pratos/${id}.webp.b64`);
-    // O .b64 versionado tem que restaurar exatamente o mesmo WebP.
+    // O .b64 é a fonte versionada; o .webp solto só existe na
+    // máquina de quem gerou a foto (clone limpo e CI não o têm).
+    // Quando ele existe, tem que ser idêntico ao restaurado.
     const restaurado = Buffer.from(readFileSync(base64, "utf8").replace(/\s/g, ""), "base64");
-    assert.ok(restaurado.equals(readFileSync(webp)), `${id}: .b64 difere do .webp`);
+    if (existsSync(webp)) {
+      assert.ok(restaurado.equals(readFileSync(webp)), `${id}: .b64 difere do .webp`);
+    }
     // Alvo ~60 KB por foto (800px); teto folgado para não travar lote novo.
-    assert.ok(statSync(webp).size <= 90_000, `${id}.webp pesado: ${statSync(webp).size} bytes`);
+    assert.ok(restaurado.length <= 90_000, `${id}.webp pesado: ${restaurado.length} bytes`);
   }
   for (const r of RECEITAS.filter((receita) => FOTOS_PRATO.has(receita.id))) {
     const imagem = imagemReceita(r);

@@ -228,3 +228,24 @@ A integração na tela não foi feita nesta frente (sem tocar em
 - `tests/sincronizacao.test.ts` — geração/validação, mesclagem,
   pacote sem dados pessoais e comportamento sem servidor.
 - `docs/sincronizacao.md` — este documento.
+
+## Retenção (TTL): apagar o que ficou abandonado
+
+Sem retenção, dado de quem abandonou a sincronização fica na tabela
+para sempre. O código já tenta limpar: a cada sincronização, ele
+marca `ultimo_acesso` do código que chamou e apaga linhas sem acesso
+há mais de 365 dias (ajustável por `SINCRONIZACAO_TTL_DIAS` na
+Vercel). Enquanto a coluna não existir, essas chamadas falham em
+silêncio e nada muda. Para ligar, rodar uma vez no **SQL Editor**:
+
+```sql
+alter table public.sincronizacao_colecoes
+  add column if not exists ultimo_acesso timestamptz not null default now();
+```
+
+Linhas antigas nascem com `ultimo_acesso = agora`, então ninguém é
+apagado retroativamente: o relógio da retenção começa na migração.
+A limpeza é oportunista (acontece quando alguém sincroniza), sem
+cron nem custo novo. O dado continua em texto legível no banco
+(JSON), indexado só pelo hash do código: quem tiver a chave de
+serviço lê tudo — por isso ela só vive na função da Vercel.
